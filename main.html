@@ -9,21 +9,28 @@
 </head>
 <body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col">
 
-    <header class="bg-indigo-600 text-white shadow-md py-4 px-6 flex justify-between items-center">
-        <div class="flex items-center space-x-2">
-            <i class="fa-solid fa-wand-magic-sparkles text-2xl"></i>
-            <h1 class="text-xl font-bold tracking-wide">AI Content Repurposer</h1>
+    <header class="bg-indigo-600 text-white shadow-md py-4 px-6 flex justify-between items-center sticky top-0 z-40">
+        <div class="flex items-center space-x-3">
+            <div class="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center border border-white/20">
+                <i class="fa-solid fa-wand-magic-sparkles text-xl text-white"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-wide leading-tight">AI Content Repurposer & Scheduler</h1>
+                <p class="text-[11px] text-indigo-100 hidden sm:block">Repurpose raw thoughts into high-converting posts and queue them for peak engagement</p>
+            </div>
         </div>
-        <button onclick="openSchedulerModal()" class="bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold py-2 px-4 rounded-xl transition flex items-center gap-2 shadow-sm">
-            <i class="fa-solid fa-calendar-days"></i> Smart Scheduler
+        <button onclick="openSchedulerModal()" class="bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold py-2.5 px-4 rounded-xl transition flex items-center gap-2 shadow-sm border border-indigo-500/50">
+            <i class="fa-solid fa-calendar-days text-indigo-200"></i>
+            <span>Smart Scheduler</span>
+            <span id="headerQueueBadge" class="bg-emerald-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs">2</span>
         </button>
     </header>
 
     <main class="flex-grow container mx-auto px-4 py-8 max-w-6xl">
         
         <div class="text-center mb-8">
-            <h2 class="text-3xl font-extrabold text-slate-900 mb-2">Turn Brain Dumps into Polished Social Content</h2>
-            <p class="text-slate-600">Type your unstructured thoughts freely. Our NLP engine will fix grammar, restructure sentences, and tailor posts for each platform.</p>
+            <h2 class="text-3xl font-extrabold text-slate-900 mb-2">Turn Brain Dumps into Polished Social Content & Schedules</h2>
+            <p class="text-slate-600 max-w-2xl mx-auto">Type your unstructured thoughts freely. Our AI engine will fix grammar, restructure sentences, tailor posts for each platform, and queue them for peak engagement times.</p>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -90,11 +97,11 @@
                     <span id="outputStatus" class="text-xs text-slate-400 font-normal">Waiting for raw text input...</span>
                 </h3>
 
-                <div id="outputContainer" class="flex-grow flex flex-col gap-5 overflow-y-auto max-h-[600px]">
+                <div id="outputContainer" class="flex-grow flex flex-col gap-5 overflow-y-auto max-h-[640px]">
                     <div class="flex flex-col items-center justify-center h-full text-slate-400 border-2 border-dashed border-slate-100 rounded-xl p-12 text-center my-auto">
                         <i class="fa-solid fa-file-pen text-4xl mb-2 text-slate-300"></i>
-                        <p class="text-sm font-medium text-slate-500">Your grammatically corrected and customized posts will show up here.</p>
-                        <p class="text-xs text-slate-400 mt-1">Slang and broken sentences will be automatically transformed into clean, platform-optimized English.</p>
+                        <p className="text-sm font-medium text-slate-500">Your grammatically corrected and customized posts will show up here.</p>
+                        <p class="text-xs text-slate-400 mt-1">Slang and broken sentences will be automatically transformed into clean, platform-optimized English, ready for scheduling.</p>
                     </div>
                 </div>
             </div>
@@ -102,46 +109,185 @@
         </div>
     </main>
 
-    <div id="schedulerModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
-        <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 relative">
-            <div class="flex justify-between items-center mb-4">
-                <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <i class="fa-solid fa-calendar-days text-indigo-600"></i> Smart Social Media Scheduler
-                </h3>
-                <button onclick="closeSchedulerModal()" class="text-slate-400 hover:text-slate-600 text-sm">
+    <!-- Rich Scheduler Modal -->
+    <div id="schedulerModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full h-[88vh] flex flex-col overflow-hidden relative border border-slate-200">
+            
+            <!-- Modal Header -->
+            <div class="p-5 border-b border-slate-200 bg-slate-50/70 flex justify-between items-center">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+                        <i class="fa-solid fa-calendar-days text-base"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900 leading-tight">Smart Social Media Scheduler</h3>
+                        <p class="text-xs text-slate-500">Manage and queue your optimized posts for automated publishing at peak engagement times</p>
+                    </div>
+                </div>
+                <button onclick="closeSchedulerModal()" class="text-slate-400 hover:text-slate-700 w-8 h-8 rounded-lg flex items-center justify-center hover:bg-slate-200/60 transition">
                     <i class="fa-solid fa-xmark text-lg"></i>
                 </button>
             </div>
-            <p class="text-sm text-slate-600 mb-4">Manage and queue your optimized posts for automated publishing at peak engagement times.</p>
-            
-            <div class="space-y-3 mb-6">
-                <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center text-sm">
-                    <div>
-                        <span class="font-semibold text-slate-700 block">LinkedIn Queue</span>
-                        <span class="text-xs text-slate-500">Next slot: Today at 10:00 AM (Peak Engagement)</span>
+
+            <!-- Tabs -->
+            <div class="flex border-b border-slate-200 px-6 bg-white gap-6 text-sm font-medium">
+                <button id="tabBtnQueue" onclick="switchTab('queue')" class="py-3.5 border-b-2 border-indigo-600 text-indigo-600 font-bold flex items-center gap-2 transition">
+                    <i class="fa-solid fa-list-check"></i>
+                    <span>Upcoming Queue</span>
+                    <span id="tabCountQueue" class="text-xs px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">2</span>
+                </button>
+                <button id="tabBtnCompose" onclick="switchTab('compose')" class="py-3.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition">
+                    <i class="fa-solid fa-plus-circle"></i>
+                    <span id="tabComposeLabel">Schedule New Post</span>
+                </button>
+                <button id="tabBtnHistory" onclick="switchTab('history')" class="py-3.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition">
+                    <i class="fa-solid fa-clock-rotate-left"></i>
+                    <span>Published History</span>
+                    <span id="tabCountHistory" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">0</span>
+                </button>
+            </div>
+
+            <!-- Tab Content Container -->
+            <div class="flex-1 overflow-y-auto p-6 bg-slate-50/50">
+                <!-- Queue Tab View -->
+                <div id="viewQueue" class="space-y-4">
+                    <div id="queueItemsList" class="space-y-4">
+                        <!-- Rendered by JS -->
                     </div>
-                    <span class="text-xs bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-full font-medium">Active</span>
                 </div>
-                <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 flex justify-between items-center text-sm">
+
+                <!-- Compose Tab View -->
+                <div id="viewCompose" class="hidden bg-white border border-slate-200 rounded-2xl p-6 shadow-sm max-w-2xl mx-auto space-y-4">
                     <div>
-                        <span class="font-semibold text-slate-700 block">Twitter / X Queue</span>
-                        <span class="text-xs text-slate-500">Next slot: Tomorrow at 2:30 PM</span>
+                        <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Target Platform</label>
+                        <div class="grid grid-cols-3 gap-3">
+                            <button type="button" onclick="selectFormPlatform('LinkedIn')" id="platBtnLinkedIn" class="p-3 border rounded-xl flex items-center justify-center gap-2 text-sm font-semibold border-blue-600 bg-blue-50/60 text-blue-800">
+                                <i class="fa-brands fa-linkedin-in"></i> LinkedIn
+                            </button>
+                            <button type="button" onclick="selectFormPlatform('Twitter')" id="platBtnTwitter" class="p-3 border rounded-xl flex items-center justify-center gap-2 text-sm font-semibold border-slate-200 text-slate-600 hover:border-sky-500">
+                                <i class="fa-brands fa-twitter"></i> Twitter / X
+                            </button>
+                            <button type="button" onclick="selectFormPlatform('Instagram')" id="platBtnInstagram" class="p-3 border rounded-xl flex items-center justify-center gap-2 text-sm font-semibold border-slate-200 text-slate-600 hover:border-pink-500">
+                                <i class="fa-brands fa-instagram"></i> Instagram
+                            </button>
+                        </div>
                     </div>
-                    <span class="text-xs bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-full font-medium">Active</span>
+
+                    <div>
+                        <div class="flex justify-between items-center mb-1.5">
+                            <label for="composeContent" class="text-xs font-bold text-slate-700 uppercase tracking-wider">Post Content</label>
+                            <span id="charCountDisplay" class="text-xs text-slate-400">0 / 3000 characters</span>
+                        </div>
+                        <textarea id="composeContent" rows="5" class="w-full p-3.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" placeholder="Draft or paste content here..."></textarea>
+                    </div>
+
+                    <!-- Peak Suggestions -->
+                    <div class="bg-indigo-50/60 border border-indigo-100 rounded-xl p-3.5">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                                <i class="fa-solid fa-wand-magic-sparkles text-indigo-600"></i>
+                                <span>Suggested Peak Engagement Slots</span>
+                            </span>
+                            <span class="text-[10px] text-indigo-600 font-medium">High Algorithm Reach</span>
+                        </div>
+                        <div id="peakTimeSlotsContainer" class="flex flex-wrap gap-2">
+                            <!-- Populated by JS -->
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="composeDate" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Publish Date</label>
+                            <input type="date" id="composeDate" class="w-full p-2.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label for="composeTime" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Publish Time</label>
+                            <input type="time" id="composeTime" class="w-full p-2.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div class="pt-2 flex gap-3">
+                        <button onclick="saveScheduledPost()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-xl transition flex items-center justify-center gap-2 shadow-md shadow-indigo-100">
+                            <i class="fa-solid fa-calendar-check"></i>
+                            <span id="saveBtnText">Add Post to Queue</span>
+                        </button>
+                        <button onclick="resetComposeForm()" class="px-4 py-3 border border-slate-200 text-slate-600 hover:bg-slate-100 rounded-xl font-medium text-sm transition">Clear</button>
+                    </div>
+                </div>
+
+                <!-- History Tab View -->
+                <div id="viewHistory" class="hidden space-y-4">
+                    <div id="historyItemsList" class="space-y-4">
+                        <!-- Rendered by JS -->
+                    </div>
                 </div>
             </div>
 
-            <button onclick="closeSchedulerModal()" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-xl transition text-sm">
-                Close Scheduler
-            </button>
+            <!-- Footer -->
+            <div class="p-4 border-t border-slate-200 bg-white flex justify-between items-center text-xs text-slate-500">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span>Smart Queue Engine Active</span>
+                </div>
+                <button onclick="closeSchedulerModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition">
+                    Close
+                </button>
+            </div>
         </div>
     </div>
 
     <footer class="text-center py-4 text-xs text-slate-400 border-t border-slate-100">
-        AI Content Repurposer &copy; 2026. Built with Clean NLP Formatting Engine.
+        AI Content Repurposer &copy; 2026. Built with Clean NLP Formatting & Smart Queue Engine.
     </footer>
 
     <script>
+        // In-memory / localStorage queue store
+        const PEAK_SLOTS = {
+            LinkedIn: [{ time: '09:00', label: 'Morning Commute (09:00 AM)' }, { time: '13:00', label: 'Lunch Break (01:00 PM)' }, { time: '17:30', label: 'End of Day (05:30 PM)' }],
+            Twitter: [{ time: '08:30', label: 'Morning Trends (08:30 AM)' }, { time: '12:30', label: 'Lunchtime Scroll (12:30 PM)' }, { time: '19:00', label: 'Evening Prime (07:00 PM)' }],
+            Instagram: [{ time: '11:30', label: 'Stories Peak (11:30 AM)' }, { time: '15:30', label: 'Reels Scroll (03:30 PM)' }, { time: '20:00', label: 'Evening Prime (08:00 PM)' }]
+        };
+
+        let scheduledItems = JSON.parse(localStorage.getItem('main_html_scheduled_posts') || 'null') || [
+            {
+                id: 'init-1',
+                platform: 'LinkedIn',
+                content: "Consistency beats intensity every single time.\n\nSmall daily improvements compound into exponential career growth. Focus on building sustainable professional habits.\n\n#CareerGrowth #Leadership",
+                scheduledDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
+                scheduledTime: '10:00',
+                status: 'scheduled'
+            },
+            {
+                id: 'init-2',
+                platform: 'Twitter',
+                content: "Coding is like going to the gym. You don't see results on Day 1, but months later you built an entire app. 🚀 #buildinpublic",
+                scheduledDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0],
+                scheduledTime: '14:30',
+                status: 'scheduled'
+            }
+        ];
+
+        let currentComposePlatform = 'LinkedIn';
+        let currentEditingId = null;
+
+        function saveToStorage() {
+            localStorage.setItem('main_html_scheduled_posts', JSON.stringify(scheduledItems));
+            updateBadge();
+        }
+
+        function updateBadge() {
+            const count = scheduledItems.filter(p => p.status === 'scheduled').length;
+            const badge = document.getElementById('headerQueueBadge');
+            if (badge) {
+                badge.textContent = count;
+                badge.style.display = count > 0 ? 'inline-block' : 'none';
+            }
+            const qCount = document.getElementById('tabCountQueue');
+            if (qCount) qCount.textContent = count;
+            const hCount = document.getElementById('tabCountHistory');
+            if (hCount) hCount.textContent = scheduledItems.filter(p => p.status === 'published').length;
+        }
+
         document.querySelectorAll('input[name="platform"]').forEach(checkbox => {
             checkbox.addEventListener('change', (e) => {
                 const parentLabel = e.target.closest('label');
@@ -153,14 +299,237 @@
             });
         });
 
-        function openSchedulerModal() {
+        function openSchedulerModal(prefillPost = null) {
             document.getElementById('schedulerModal').classList.remove('hidden');
             document.getElementById('schedulerModal').classList.add('flex');
+            
+            if (prefillPost) {
+                switchTab('compose');
+                selectFormPlatform(prefillPost.platform);
+                document.getElementById('composeContent').value = prefillPost.content;
+                currentEditingId = null;
+                document.getElementById('saveBtnText').textContent = 'Add Post to Queue';
+            } else {
+                renderQueue();
+            }
+            updateBadge();
         }
 
         function closeSchedulerModal() {
             document.getElementById('schedulerModal').classList.remove('flex');
             document.getElementById('schedulerModal').classList.add('hidden');
+        }
+
+        function switchTab(tab) {
+            document.getElementById('viewQueue').classList.toggle('hidden', tab !== 'queue');
+            document.getElementById('viewCompose').classList.toggle('hidden', tab !== 'compose');
+            document.getElementById('viewHistory').classList.toggle('hidden', tab !== 'history');
+
+            document.getElementById('tabBtnQueue').className = tab === 'queue' ? 'py-3.5 border-b-2 border-indigo-600 text-indigo-600 font-bold flex items-center gap-2' : 'py-3.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2';
+            document.getElementById('tabBtnCompose').className = tab === 'compose' ? 'py-3.5 border-b-2 border-indigo-600 text-indigo-600 font-bold flex items-center gap-2' : 'py-3.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2';
+            document.getElementById('tabBtnHistory').className = tab === 'history' ? 'py-3.5 border-b-2 border-indigo-600 text-indigo-600 font-bold flex items-center gap-2' : 'py-3.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2';
+
+            if (tab === 'queue') renderQueue();
+            if (tab === 'compose') updatePeakSlotsUI();
+            if (tab === 'history') renderHistory();
+        }
+
+        function selectFormPlatform(plat) {
+            currentComposePlatform = plat;
+            ['LinkedIn', 'Twitter', 'Instagram'].forEach(p => {
+                const btn = document.getElementById(`platBtn${p}`);
+                if (btn) {
+                    if (p === plat) {
+                        btn.className = `p-3 border rounded-xl flex items-center justify-center gap-2 text-sm font-semibold border-indigo-600 bg-indigo-50/60 text-indigo-800`;
+                    } else {
+                        btn.className = `p-3 border rounded-xl flex items-center justify-center gap-2 text-sm font-semibold border-slate-200 text-slate-600 hover:bg-slate-50`;
+                    }
+                }
+            });
+            updatePeakSlotsUI();
+        }
+
+        function updatePeakSlotsUI() {
+            const container = document.getElementById('peakTimeSlotsContainer');
+            if (!container) return;
+            const slots = PEAK_SLOTS[currentComposePlatform] || PEAK_SLOTS.LinkedIn;
+            container.innerHTML = slots.map(s => `
+                <button type="button" onclick="applyPeakTime('${s.time}')" class="text-xs px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100 transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-bolt text-[10px]"></i> ${s.label}
+                </button>
+            `).join('');
+
+            const dateInput = document.getElementById('composeDate');
+            if (dateInput && !dateInput.value) {
+                dateInput.value = new Date().toISOString().split('T')[0];
+            }
+            const timeInput = document.getElementById('composeTime');
+            if (timeInput && !timeInput.value) {
+                timeInput.value = slots[0].time;
+            }
+        }
+
+        function applyPeakTime(time) {
+            document.getElementById('composeTime').value = time;
+        }
+
+        function resetComposeForm() {
+            currentEditingId = null;
+            document.getElementById('composeContent').value = '';
+            document.getElementById('saveBtnText').textContent = 'Add Post to Queue';
+            document.getElementById('tabComposeLabel').textContent = 'Schedule New Post';
+        }
+
+        function saveScheduledPost() {
+            const content = document.getElementById('composeContent').value.trim();
+            const date = document.getElementById('composeDate').value;
+            const time = document.getElementById('composeTime').value;
+
+            if (!content) {
+                alert('Please enter post content.');
+                return;
+            }
+            if (!date || !time) {
+                alert('Please select both a date and time.');
+                return;
+            }
+
+            if (currentEditingId) {
+                const item = scheduledItems.find(p => p.id === currentEditingId);
+                if (item) {
+                    item.platform = currentComposePlatform;
+                    item.content = content;
+                    item.scheduledDate = date;
+                    item.scheduledTime = time;
+                }
+            } else {
+                scheduledItems.push({
+                    id: 'post-' + Date.now(),
+                    platform: currentComposePlatform,
+                    content: content,
+                    scheduledDate: date,
+                    scheduledTime: time,
+                    status: 'scheduled'
+                });
+            }
+
+            saveToStorage();
+            resetComposeForm();
+            switchTab('queue');
+        }
+
+        function publishPostNow(id) {
+            const item = scheduledItems.find(p => p.id === id);
+            if (item) {
+                item.status = 'published';
+                item.publishedAt = new Date().toISOString();
+                saveToStorage();
+                renderQueue();
+                alert(`🚀 Successfully published post to ${item.platform}!`);
+            }
+        }
+
+        function deletePost(id) {
+            if (confirm('Remove this post from queue?')) {
+                scheduledItems = scheduledItems.filter(p => p.id !== id);
+                saveToStorage();
+                renderQueue();
+            }
+        }
+
+        function editPost(id) {
+            const item = scheduledItems.find(p => p.id === id);
+            if (!item) return;
+            currentEditingId = id;
+            switchTab('compose');
+            selectFormPlatform(item.platform);
+            document.getElementById('composeContent').value = item.content;
+            document.getElementById('composeDate').value = item.scheduledDate;
+            document.getElementById('composeTime').value = item.scheduledTime;
+            document.getElementById('saveBtnText').textContent = 'Update Scheduled Post';
+            document.getElementById('tabComposeLabel').textContent = 'Edit Scheduled Post';
+        }
+
+        function renderQueue() {
+            const list = document.getElementById('queueItemsList');
+            if (!list) return;
+            const scheduled = scheduledItems.filter(p => p.status === 'scheduled');
+            
+            if (scheduled.length === 0) {
+                list.innerHTML = `
+                    <div class="bg-white rounded-2xl border-2 border-dashed border-slate-200 p-12 text-center my-6">
+                        <i class="fa-regular fa-calendar-check text-4xl text-indigo-400 mb-3"></i>
+                        <h4 class="text-base font-bold text-slate-800 mb-1">No posts scheduled yet</h4>
+                        <p class="text-xs text-slate-500 mb-4">Repurpose raw thoughts or compose a new post to schedule at peak times.</p>
+                        <button onclick="switchTab('compose')" class="bg-indigo-600 text-white text-xs font-semibold py-2 px-4 rounded-xl shadow-sm">
+                            <i class="fa-solid fa-plus mr-1"></i> Schedule a Post
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            list.innerHTML = scheduled.map(item => `
+                <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+                    <div>
+                        <div class="flex justify-between items-center mb-2.5">
+                            <span class="text-xs font-bold px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1.5">
+                                <i class="${getPlatformIcon(item.platform)}"></i> ${item.platform}
+                            </span>
+                            <span class="text-xs text-slate-500 font-medium">
+                                <i class="fa-regular fa-clock text-slate-400 mr-1"></i> ${item.scheduledDate} at ${item.scheduledTime}
+                            </span>
+                        </div>
+                        <p class="text-sm text-slate-700 whitespace-pre-line leading-relaxed mb-4 bg-slate-50/60 p-3 rounded-xl border border-slate-100">
+                            ${item.content}
+                        </p>
+                    </div>
+                    <div class="flex justify-between items-center pt-2 border-t border-slate-100 text-xs">
+                        <span class="text-slate-400 text-[11px]">${item.content.length} characters</span>
+                        <div class="flex gap-2">
+                            <button onclick="publishPostNow('${item.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 rounded-lg font-medium flex items-center gap-1 transition">
+                                <i class="fa-solid fa-paper-plane text-xs"></i> Publish Now
+                            </button>
+                            <button onclick="editPost('${item.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1 rounded-lg font-medium flex items-center gap-1 transition">
+                                <i class="fa-solid fa-pen-to-square"></i> Edit
+                            </button>
+                            <button onclick="deletePost('${item.id}')" class="text-red-500 hover:text-red-700 hover:bg-red-50 px-2 py-1 rounded-lg transition">
+                                <i class="fa-solid fa-trash-can"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderHistory() {
+            const list = document.getElementById('historyItemsList');
+            if (!list) return;
+            const published = scheduledItems.filter(p => p.status === 'published');
+            if (published.length === 0) {
+                list.innerHTML = `
+                    <div class="bg-white rounded-2xl border-2 border-dashed border-slate-200 p-12 text-center my-6">
+                        <i class="fa-solid fa-circle-check text-4xl text-emerald-400 mb-3"></i>
+                        <h4 class="text-base font-bold text-slate-800 mb-1">No published history yet</h4>
+                        <p class="text-xs text-slate-500">Posts will appear here once published.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            list.innerHTML = published.map(item => `
+                <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-xs font-bold px-2.5 py-1 rounded-md bg-slate-100 text-slate-700">
+                            ${item.platform}
+                        </span>
+                        <span class="text-xs text-emerald-600 font-medium">
+                            <i class="fa-solid fa-check-double mr-1"></i> Published
+                        </span>
+                    </div>
+                    <p class="text-sm text-slate-700 whitespace-pre-line leading-relaxed mb-3 bg-slate-50 p-3 rounded-xl border border-slate-100">${item.content}</p>
+                </div>
+            `).join('');
         }
 
         async function generateContent() {
@@ -217,7 +586,7 @@
                                 <i class="${getPlatformIcon(platform)}"></i> ${platform} Post
                             </span>
                             <div class="flex items-center gap-2">
-                                <button onclick="openSchedulerModal()" 
+                                <button onclick="openSchedulerModal({ platform: '${platform}', content: \`${escapeBackticks(platformPost)}\` })" 
                                     class="text-xs text-indigo-600 hover:text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg shadow-sm transition">
                                     <i class="fa-regular fa-calendar-plus mr-1"></i> Schedule
                                 </button>
@@ -232,6 +601,10 @@
                     outputContainer.appendChild(card);
                 });
             }, 1200);
+        }
+
+        function escapeBackticks(str) {
+            return str.replace(/`/g, '\\`').replace(/\$/g, '\\$');
         }
 
         function simulateGrammarCorrection(input) {
@@ -288,6 +661,9 @@
                 }, 2000);
             });
         }
+
+        // Initialize on load
+        updateBadge();
     </script>
 </body>
 </html>

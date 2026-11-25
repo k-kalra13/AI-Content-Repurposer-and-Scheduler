@@ -1,0 +1,46 @@
+[
+  {
+    "id": "post-init-1",
+    "platform": "LinkedIn",
+    "content": "Consistency beats intensity every single time.\n\nSmall daily improvements compound into exponential career growth. Focus on building sustainable professional habits.\n\n#CareerGrowth #Leadership #Productivity",
+    "scheduledDate": "2026-11-25",
+    "scheduledTime": "10:00",
+    "scheduledDateTime": "2026-11-25T14:40:12.587Z",
+    "status": "scheduled",
+    "isPeakTime": true,
+    "createdAt": "2026-11-25T11:40:12.587Z"
+  },
+  {
+    "id": "post-init-2",
+    "platform": "Twitter",
+    "content": "Coding is like going to the gym. You don't see results on Day 1, but 6 months later you look back and realize you built an entire stack.\n\nStay consistent. 🚀 #buildinpublic #dev",
+    "scheduledDate": "2026-11-26",
+    "scheduledTime": "14:30",
+    "scheduledDateTime": "2026-11-26T11:40:12.587Z",
+    "status": "scheduled",
+    "isPeakTime": true,
+    "createdAt": "2026-11-25T11:40:12.587Z"
+  },
+  {
+    "id": "post-1795606812695-uqqzbp",
+    "platform": "LinkedIn",
+    "content": "Batch post 1 for LinkedIn",
+    "scheduledDate": "2026-11-27",
+    "scheduledTime": "09:00",
+    "scheduledDateTime": "2026-11-27T03:30:00.000Z",
+    "status": "scheduled",
+    "isPeakTime": true,
+    "createdAt": "2026-11-25T11:40:12.695Z"
+  },
+  {
+    "id": "post-1795606812695-bvcnc9",
+    "platform": "Instagram",
+    "content": "Batch post 2 for Instagram",
+    "scheduledDate": "2026-11-27",
+    "scheduledTime": "11:30",
+    "scheduledDateTime": "2026-11-27T06:00:00.000Z",
+    "status": "scheduled",
+    "isPeakTime": true,
+    "createdAt": "2026-11-25T11:40:12.695Z"
+  }
+]
