@@ -24,6 +24,7 @@ function OutputStream({
       case 'Instagram': return 'bg-pink-100 text-pink-700 border border-pink-200';
       case 'Twitter': return 'bg-sky-100 text-sky-700 border border-sky-200';
       case 'LinkedIn': return 'bg-blue-100 text-blue-800 border border-blue-200';
+      case 'YouTube': return 'bg-red-100 text-red-700 border border-red-200';
       default: return 'bg-slate-100 text-slate-700 border border-slate-200';
     }
   };
@@ -33,6 +34,7 @@ function OutputStream({
       case 'Instagram': return 'fa-brands fa-instagram text-pink-600';
       case 'Twitter': return 'fa-brands fa-twitter text-sky-600';
       case 'LinkedIn': return 'fa-brands fa-linkedin-in text-blue-700';
+      case 'YouTube': return 'fa-brands fa-youtube text-red-600';
       default: return 'fa-solid fa-globe text-slate-600';
     }
   };

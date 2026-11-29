@@ -42,13 +42,19 @@ export const PEAK_HOURS = {
     { time: '11:30', label: 'Lunch Break (11:30 AM)', tag: 'Stories & Reels Peak' },
     { time: '15:30', label: 'Afternoon Pick-up (03:30 PM)', tag: 'High Casual Scroll' },
     { time: '20:00', label: 'Evening Prime (08:00 PM)', tag: 'Maximum Community Engagement' }
+  ],
+  YouTube: [
+    { time: '14:00', label: 'Afternoon Drop (02:00 PM)', tag: 'Pre-Evening Indexing' },
+    { time: '17:00', label: 'After-Work Peak (05:00 PM)', tag: 'High Shorts & Long-form Views' },
+    { time: '20:00', label: 'Evening Prime (08:00 PM)', tag: 'Peak Watch Time' }
   ]
 };
 
 export const PLATFORM_LIMITS = {
   Twitter: 280,
   LinkedIn: 3000,
-  Instagram: 2200
+  Instagram: 2200,
+  YouTube: 5000
 };
 
 // Calculate next optimal slot for a platform
@@ -155,26 +161,30 @@ export async function addScheduledPost(postData) {
     createdAt: new Date().toISOString()
   };
 
+  let response;
   try {
-    const response = await fetch(`${API_BASE_URL}/schedule`, {
+    response = await fetch(`${API_BASE_URL}/schedule`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(postData)
     });
-    if (response.ok) {
-      const saved = await response.json();
-      const current = getLocalPosts();
-      setLocalPosts([...current, saved]);
-      return saved;
-    }
   } catch {
-    // Fall back to local storage
+    // Backend offline or unreachable, fall back to local storage
+    const current = getLocalPosts();
+    const updated = [...current, newPost];
+    setLocalPosts(updated);
+    return newPost;
   }
 
+  if (!response.ok) {
+    const errData = await response.json().catch(() => ({}));
+    throw new Error(errData.error || 'Failed to schedule post on server');
+  }
+
+  const saved = await response.json();
   const current = getLocalPosts();
-  const updated = [...current, newPost];
-  setLocalPosts(updated);
-  return newPost;
+  setLocalPosts([...current, saved]);
+  return saved;
 }
 
 export async function batchSchedulePosts(postsArray) {
@@ -276,36 +286,111 @@ export async function deleteScheduledPost(id) {
 }
 
 export async function publishPostNow(id) {
+  let response;
   try {
-    const response = await fetch(`${API_BASE_URL}/schedule/${id}/publish`, {
+    response = await fetch(`${API_BASE_URL}/schedule/${id}/publish`, {
       method: 'POST'
     });
-    if (response.ok) {
-      const data = await response.json();
-      const current = getLocalPosts();
-      setLocalPosts(current.map(p => p.id === id ? data.post : p));
-      return data.post;
-    }
   } catch {
-    // Fall back
+    // Backend offline, fall back to local storage
+    const current = getLocalPosts();
+    let published = null;
+    const updatedList = current.map(p => {
+      if (p.id === id) {
+        published = {
+          ...p,
+          status: 'published',
+          publishedAt: new Date().toISOString()
+        };
+        return published;
+      }
+      return p;
+    });
+
+    setLocalPosts(updatedList);
+    return published;
   }
 
+  if (!response.ok) {
+    const errData = await response.json().catch(() => ({}));
+    throw new Error(errData.error || 'Failed to publish post');
+  }
+
+  const data = await response.json();
   const current = getLocalPosts();
-  let published = null;
-  const updatedList = current.map(p => {
-    if (p.id === id) {
-      published = {
-        ...p,
-        status: 'published',
-        publishedAt: new Date().toISOString()
-      };
-      return published;
+  setLocalPosts(current.map(p => p.id === id ? data.post : p));
+  return data.post;
+}
+
+// ================= YOUTUBE CONNECTION & VIDEO UPLOAD HELPERS ================= //
+
+export async function getYouTubeStatus() {
+  try {
+    const response = await fetch(`${API_BASE_URL}/youtube/status`);
+    if (response.ok) {
+      return await response.json();
     }
-    return p;
+  } catch {
+    // Server offline
+  }
+  return {
+    configured: false,
+    connected: false,
+    missing: ['SERVER_OFFLINE'],
+    redirectUri: 'http://localhost:5000/auth/youtube/callback',
+    channelTitle: null
+  };
+}
+
+export function getYouTubeAuthUrl() {
+  return 'http://localhost:5000/auth/youtube';
+}
+
+export async function disconnectYouTube() {
+  const response = await fetch(`${API_BASE_URL}/youtube/disconnect`, {
+    method: 'POST'
+  });
+  if (!response.ok) {
+    throw new Error('Failed to disconnect YouTube');
+  }
+  return await response.json();
+}
+
+export async function uploadVideoFile(file) {
+  const formData = new FormData();
+  formData.append('video', file);
+
+  const response = await fetch(`${API_BASE_URL}/upload-video`, {
+    method: 'POST',
+    body: formData
   });
 
-  setLocalPosts(updatedList);
-  return published;
+  if (!response.ok) {
+    const errData = await response.json().catch(() => ({}));
+    throw new Error(errData.error || 'Failed to upload video file');
+  }
+
+  return await response.json();
+}
+
+export async function generateYouTubeShort({ title, description, voice }) {
+  const response = await fetch(`${API_BASE_URL}/youtube/generate-short`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, description, voice })
+  });
+
+  if (!response.ok) {
+    const errData = await response.json().catch(() => ({}));
+    throw new Error(errData.error || 'Failed to generate YouTube Short');
+  }
+
+  return await response.json();
+}
+
+export function getVideoPreviewUrl(videoFilename) {
+  if (!videoFilename) return null;
+  return `${API_BASE_URL}/uploads/${encodeURIComponent(videoFilename)}`;
 }
 
 // Friendly relative time formatter
@@ -318,7 +403,7 @@ export function formatScheduledTime(dateStr, timeStr, dateTimeStr) {
   const diffHours = Math.round(diffMs / (3600 * 1000));
   const diffDays = Math.round(diffMs / (24 * 3600 * 1000));
 
-  const [year, month, day] = dateStr.split('-');
+  const [, month, day] = dateStr.split('-');
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const formattedDate = `${monthNames[parseInt(month, 10) - 1]} ${parseInt(day, 10)}`;
 

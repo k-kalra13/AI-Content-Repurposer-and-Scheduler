@@ -4,6 +4,9 @@ const cors = require('cors');
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
+const multer = require('multer');
+const youtubeService = require('./youtubeService');
+const shortGeneratorService = require('./shortGeneratorService');
 
 const app = express();
 app.use(cors());
@@ -11,6 +14,41 @@ app.use(express.json());
 
 const PORT = 5000;
 const DATA_FILE = path.join(__dirname, 'scheduled_posts.json');
+const UPLOADS_DIR = path.join(__dirname, 'uploads');
+
+if (!fs.existsSync(UPLOADS_DIR)) {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+
+const storage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, UPLOADS_DIR),
+    filename: (req, file, cb) => {
+        const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+        cb(null, `${Date.now()}-${safeName}`);
+    }
+});
+
+const upload = multer({
+    storage,
+    limits: { fileSize: 250 * 1024 * 1024 }, // 250MB limit
+    fileFilter: (req, file, cb) => {
+        if (file.mimetype.startsWith('video/')) {
+            cb(null, true);
+        } else {
+            cb(new Error('Only video files (mp4, mov, webm, etc.) are supported for YouTube uploads.'));
+        }
+    }
+});
+
+function cleanupLocalVideo(videoPath) {
+    try {
+        if (videoPath && videoPath.startsWith(UPLOADS_DIR) && fs.existsSync(videoPath)) {
+            fs.unlinkSync(videoPath);
+        }
+    } catch (err) {
+        console.warn('Could not clean up temporary video file:', err.message);
+    }
+}
 
 // Helper functions for scheduled posts persistence
 function loadScheduledPosts() {
@@ -59,27 +97,83 @@ function saveScheduledPosts(posts) {
     }
 }
 
-// Check and auto-publish past-due scheduled posts every minute
-setInterval(() => {
-    const posts = loadScheduledPosts();
-    const now = new Date();
-    let updated = false;
+async function publishPostRecord(post) {
+    if (post.platform === 'YouTube' && !post.youtubeVideoId) {
+        let videoPathToUpload = post.videoPath;
 
-    const modified = posts.map(post => {
-        if (post.status === 'scheduled' && post.scheduledDateTime && new Date(post.scheduledDateTime) <= now) {
-            updated = true;
-            return {
-                ...post,
-                status: 'published',
-                publishedAt: now.toISOString()
-            };
+        if ((!videoPathToUpload || !fs.existsSync(videoPathToUpload)) && post.autoGenerateShort !== false) {
+            const generated = await shortGeneratorService.generateShortVideo({
+                title: post.videoTitle || (post.content || '').split('\n')[0],
+                description: post.content,
+                outputDir: UPLOADS_DIR
+            });
+            videoPathToUpload = generated.videoPath;
         }
-        return post;
-    });
 
-    if (updated) {
-        saveScheduledPosts(modified);
-        console.log(`[Scheduler] Auto-published due posts at ${now.toLocaleTimeString()}`);
+        const result = await youtubeService.uploadVideoToYouTube({
+            videoPath: videoPathToUpload,
+            title: post.videoTitle,
+            description: post.content,
+            privacyStatus: post.privacyStatus || 'private'
+        });
+
+        cleanupLocalVideo(videoPathToUpload);
+
+        return {
+            ...post,
+            status: 'published',
+            publishedAt: new Date().toISOString(),
+            youtubeVideoId: result.videoId,
+            publishedUrl: result.url,
+            studioUrl: result.studioUrl,
+            privacyStatus: result.privacyStatus,
+            publishError: null,
+            videoPath: null,
+            videoFilename: null
+        };
+    }
+
+    return {
+        ...post,
+        status: 'published',
+        publishedAt: new Date().toISOString(),
+        publishError: null
+    };
+}
+
+// Check and auto-publish past-due scheduled posts every minute
+let isAutoPublishRunning = false;
+setInterval(async () => {
+    if (isAutoPublishRunning) return;
+    isAutoPublishRunning = true;
+
+    try {
+        const posts = loadScheduledPosts();
+        const now = new Date();
+        let updated = false;
+
+        for (let i = 0; i < posts.length; i++) {
+            const post = posts[i];
+            if (post.status === 'scheduled' && post.scheduledDateTime && new Date(post.scheduledDateTime) <= now) {
+                try {
+                    posts[i] = await publishPostRecord(post);
+                    updated = true;
+                } catch (err) {
+                    if (post.publishError !== err.message) {
+                        posts[i] = { ...post, publishError: err.message };
+                        updated = true;
+                    }
+                    console.error(`[Scheduler] Auto-publish failed for ${post.id} (${post.platform}):`, err.message);
+                }
+            }
+        }
+
+        if (updated) {
+            saveScheduledPosts(posts);
+            console.log(`[Scheduler] Processed due posts at ${now.toLocaleTimeString()}`);
+        }
+    } finally {
+        isAutoPublishRunning = false;
     }
 }, 60000);
 
@@ -191,10 +285,155 @@ app.get('/api/schedule', (req, res) => {
     }
 });
 
-// Schedule a new post
-app.post('/api/schedule', (req, res) => {
+// ================= YOUTUBE OAUTH & UPLOAD ENDPOINTS ================= //
+
+app.get('/api/youtube/status', (req, res) => {
+    res.json(youtubeService.getConnectionStatus());
+});
+
+app.get('/auth/youtube', (req, res) => {
     try {
-        const { platform, content, scheduledDate, scheduledTime, isPeakTime } = req.body;
+        const url = youtubeService.getAuthUrl();
+        res.redirect(url);
+    } catch (error) {
+        res.status(400).send(`
+            <html>
+                <body style="font-family: sans-serif; padding: 32px; max-width: 600px; margin: auto;">
+                    <h2 style="color: #dc2626;">YouTube OAuth Not Configured</h2>
+                    <p>${error.message}</p>
+                    <p>Add <code>YOUTUBE_CLIENT_ID</code>, <code>YOUTUBE_CLIENT_SECRET</code>, and <code>YOUTUBE_REDIRECT_URI=http://localhost:5000/auth/youtube/callback</code> to <code>server/.env</code> and restart the server.</p>
+                </body>
+            </html>
+        `);
+    }
+});
+
+app.get('/auth/youtube/callback', async (req, res) => {
+    const { code, error } = req.query;
+
+    if (error || !code) {
+        return res.status(400).send(`
+            <html>
+                <body style="font-family: sans-serif; padding: 32px; text-align: center;">
+                    <h2 style="color: #dc2626;">YouTube Authorization Cancelled or Failed</h2>
+                    <p>${error || 'No authorization code returned.'}</p>
+                    <script>setTimeout(() => window.close(), 2500);</script>
+                </body>
+            </html>
+        `);
+    }
+
+    try {
+        const record = await youtubeService.handleOAuthCallback(code);
+        return res.send(`
+            <html>
+                <body style="font-family: sans-serif; padding: 32px; text-align: center; background: #f8fafc;">
+                    <div style="background: white; border-radius: 16px; padding: 28px; max-width: 440px; margin: 40px auto; box-shadow: 0 4px 16px rgba(0,0,0,0.08);">
+                        <h2 style="color: #16a34a; margin-bottom: 8px;">YouTube Connected!</h2>
+                        <p style="color: #475569;">Channel: <strong>${record.channelTitle}</strong></p>
+                        <p style="color: #64748b; font-size: 13px;">You can close this window and return to the scheduler.</p>
+                    </div>
+                    <script>
+                        if (window.opener) {
+                            window.opener.postMessage({ type: 'YOUTUBE_AUTH_SUCCESS', channelTitle: ${JSON.stringify(record.channelTitle)} }, '*');
+                        }
+                        setTimeout(() => window.close(), 1500);
+                    </script>
+                </body>
+            </html>
+        `);
+    } catch (err) {
+        return res.status(500).send(`
+            <html>
+                <body style="font-family: sans-serif; padding: 32px; text-align: center;">
+                    <h2 style="color: #dc2626;">Failed to Connect YouTube</h2>
+                    <p>${err.message}</p>
+                </body>
+            </html>
+        `);
+    }
+});
+
+app.post('/api/youtube/disconnect', (req, res) => {
+    try {
+        youtubeService.disconnectYouTube();
+        res.json({ message: 'YouTube account disconnected' });
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to disconnect YouTube', details: error.message });
+    }
+});
+
+// Preview generated or attached local videos safely
+app.get('/api/uploads/:filename', (req, res) => {
+    const safeName = path.basename(req.params.filename || '');
+    const filePath = path.join(UPLOADS_DIR, safeName);
+    if (!safeName || !fs.existsSync(filePath)) {
+        return res.status(404).json({ error: 'Video file not found' });
+    }
+    res.sendFile(filePath);
+});
+
+// Generate a 9:16 vertical YouTube Short MP4 from Title + Description
+app.post('/api/youtube/generate-short', async (req, res) => {
+    try {
+        const { title, description, voice } = req.body;
+        if (!title && !description) {
+            return res.status(400).json({ error: 'Title or description is required to generate a Short.' });
+        }
+
+        const result = await shortGeneratorService.generateShortVideo({
+            title: title || description.split('\n')[0],
+            description: description || title,
+            outputDir: UPLOADS_DIR,
+            voice
+        });
+
+        res.status(201).json({
+            ...result,
+            previewUrl: `http://localhost:${PORT}/api/uploads/${result.videoFilename}`
+        });
+    } catch (error) {
+        console.error('[ShortGenerator] Error:', error);
+        res.status(500).json({ error: error.message || 'Failed to generate Short video' });
+    }
+});
+
+// Upload a video file for scheduled YouTube publishing
+app.post('/api/upload-video', (req, res) => {
+    upload.single('video')(req, res, (err) => {
+        if (err) {
+            return res.status(400).json({ error: err.message });
+        }
+        if (!req.file) {
+            return res.status(400).json({ error: 'No video file uploaded' });
+        }
+        res.status(201).json({
+            videoFilename: req.file.filename,
+            videoOriginalName: req.file.originalname,
+            videoSize: req.file.size,
+            videoPath: req.file.path,
+            previewUrl: `http://localhost:${PORT}/api/uploads/${req.file.filename}`
+        });
+    });
+});
+
+// Schedule a new post
+app.post('/api/schedule', async (req, res) => {
+    try {
+        const {
+            platform,
+            content,
+            scheduledDate,
+            scheduledTime,
+            isPeakTime,
+            videoTitle,
+            videoPath,
+            videoFilename,
+            videoOriginalName,
+            privacyStatus,
+            useYouTubeNativeSchedule,
+            autoGenerateShort
+        } = req.body;
 
         if (!platform || !content || !scheduledDate || !scheduledTime) {
             return res.status(400).json({ error: 'platform, content, scheduledDate, and scheduledTime are required' });
@@ -210,8 +449,47 @@ app.post('/api/schedule', (req, res) => {
             scheduledDateTime,
             status: 'scheduled',
             isPeakTime: Boolean(isPeakTime),
+            videoTitle: videoTitle ? videoTitle.trim() : null,
+            videoPath: videoPath || null,
+            videoFilename: videoFilename || (videoPath ? path.basename(videoPath) : null),
+            videoOriginalName: videoOriginalName || null,
+            privacyStatus: privacyStatus || 'private',
+            autoGenerateShort: autoGenerateShort !== false,
             createdAt: new Date().toISOString()
         };
+
+        // Automatically generate and attach a 9:16 Short if none is attached and autoGenerateShort is enabled
+        if (platform === 'YouTube' && !newPost.videoPath && newPost.autoGenerateShort) {
+            const generated = await shortGeneratorService.generateShortVideo({
+                title: newPost.videoTitle || newPost.content.split('\n')[0],
+                description: newPost.content,
+                outputDir: UPLOADS_DIR
+            });
+            newPost.videoPath = generated.videoPath;
+            newPost.videoFilename = generated.videoFilename;
+            newPost.videoOriginalName = generated.videoOriginalName;
+            newPost.autoGeneratedShort = true;
+            newPost.shortDurationSec = generated.durationSec;
+        }
+
+        // Optional: upload immediately to YouTube with native publishAt scheduling
+        if (platform === 'YouTube' && useYouTubeNativeSchedule) {
+            const ytResult = await youtubeService.uploadVideoToYouTube({
+                videoPath: newPost.videoPath,
+                title: newPost.videoTitle,
+                description: newPost.content,
+                privacyStatus: newPost.privacyStatus,
+                publishAt: scheduledDateTime
+            });
+            cleanupLocalVideo(newPost.videoPath);
+            newPost.youtubeVideoId = ytResult.videoId;
+            newPost.publishedUrl = ytResult.url;
+            newPost.studioUrl = ytResult.studioUrl;
+            newPost.privacyStatus = ytResult.privacyStatus;
+            newPost.youtubeNativeScheduled = true;
+            newPost.videoPath = null;
+            newPost.videoFilename = null;
+        }
 
         const posts = loadScheduledPosts();
         posts.push(newPost);
@@ -219,12 +497,12 @@ app.post('/api/schedule', (req, res) => {
 
         res.status(201).json(newPost);
     } catch (error) {
-        res.status(500).json({ error: 'Failed to schedule post', details: error.message });
+        res.status(500).json({ error: error.message || 'Failed to schedule post', details: error.message });
     }
 });
 
 // Batch schedule multiple posts (e.g. from repurposed output)
-app.post('/api/schedule/batch', (req, res) => {
+app.post('/api/schedule/batch', async (req, res) => {
     try {
         const { posts: newPosts } = req.body;
 
@@ -249,8 +527,29 @@ app.post('/api/schedule/batch', (req, res) => {
                 scheduledDateTime,
                 status: 'scheduled',
                 isPeakTime: Boolean(item.isPeakTime),
+                videoTitle: item.videoTitle ? item.videoTitle.trim() : (item.platform === 'YouTube' ? item.content.trim().split('\n')[0].slice(0, 95) : null),
+                privacyStatus: item.privacyStatus || 'private',
+                autoGenerateShort: item.platform === 'YouTube' ? item.autoGenerateShort !== false : false,
                 createdAt: new Date().toISOString()
             };
+
+            if (postObj.platform === 'YouTube' && postObj.autoGenerateShort && !item.videoPath) {
+                try {
+                    const generated = await shortGeneratorService.generateShortVideo({
+                        title: postObj.videoTitle || postObj.content.split('\n')[0],
+                        description: postObj.content,
+                        outputDir: UPLOADS_DIR
+                    });
+                    postObj.videoPath = generated.videoPath;
+                    postObj.videoFilename = generated.videoFilename;
+                    postObj.videoOriginalName = generated.videoOriginalName;
+                    postObj.autoGeneratedShort = true;
+                    postObj.shortDurationSec = generated.durationSec;
+                } catch (genErr) {
+                    console.warn('[Batch] Short auto-generation deferred:', genErr.message);
+                }
+            }
+
             currentPosts.push(postObj);
             createdPosts.push(postObj);
         }
@@ -263,16 +562,29 @@ app.post('/api/schedule/batch', (req, res) => {
 });
 
 // Update a scheduled post
-app.put('/api/schedule/:id', (req, res) => {
+app.put('/api/schedule/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const { platform, content, scheduledDate, scheduledTime, status, isPeakTime } = req.body;
+        const {
+            platform,
+            content,
+            scheduledDate,
+            scheduledTime,
+            status,
+            isPeakTime,
+            videoTitle,
+            videoPath,
+            videoFilename,
+            videoOriginalName,
+            privacyStatus,
+            autoGenerateShort
+        } = req.body;
 
         const posts = loadScheduledPosts();
         const index = posts.findIndex(p => p.id === id);
 
         if (index === -1) {
-            return res.status(400).json({ error: 'Post not found' });
+            return res.status(404).json({ error: 'Post not found' });
         }
 
         const existing = posts[index];
@@ -282,15 +594,45 @@ app.put('/api/schedule/:id', (req, res) => {
             ? new Date(`${updatedDate}T${updatedTime}:00`).toISOString() 
             : existing.scheduledDateTime;
 
+        if (videoPath && existing.videoPath && videoPath !== existing.videoPath) {
+            cleanupLocalVideo(existing.videoPath);
+        }
+
+        const nextPlatform = platform || existing.platform;
+        const nextContent = content !== undefined ? content.trim() : existing.content;
+        const nextTitle = videoTitle !== undefined ? videoTitle : existing.videoTitle;
+        let nextVideoPath = videoPath !== undefined ? videoPath : existing.videoPath;
+        let nextVideoFilename = videoFilename !== undefined ? videoFilename : existing.videoFilename;
+        let nextVideoOriginalName = videoOriginalName !== undefined ? videoOriginalName : existing.videoOriginalName;
+        const nextAutoGenerate = autoGenerateShort !== undefined ? Boolean(autoGenerateShort) : existing.autoGenerateShort;
+
+        if (nextPlatform === 'YouTube' && !nextVideoPath && nextAutoGenerate) {
+            const generated = await shortGeneratorService.generateShortVideo({
+                title: nextTitle || nextContent.split('\n')[0],
+                description: nextContent,
+                outputDir: UPLOADS_DIR
+            });
+            nextVideoPath = generated.videoPath;
+            nextVideoFilename = generated.videoFilename;
+            nextVideoOriginalName = generated.videoOriginalName;
+        }
+
         posts[index] = {
             ...existing,
-            platform: platform || existing.platform,
-            content: content !== undefined ? content.trim() : existing.content,
+            platform: nextPlatform,
+            content: nextContent,
             scheduledDate: updatedDate,
             scheduledTime: updatedTime,
             scheduledDateTime,
             status: status || existing.status,
             isPeakTime: isPeakTime !== undefined ? Boolean(isPeakTime) : existing.isPeakTime,
+            videoTitle: nextTitle,
+            videoPath: nextVideoPath,
+            videoFilename: nextVideoFilename,
+            videoOriginalName: nextVideoOriginalName,
+            privacyStatus: privacyStatus || existing.privacyStatus,
+            autoGenerateShort: nextAutoGenerate,
+            publishError: null,
             updatedAt: new Date().toISOString()
         };
 
@@ -301,8 +643,8 @@ app.put('/api/schedule/:id', (req, res) => {
     }
 });
 
-// Publish a post immediately
-app.post('/api/schedule/:id/publish', (req, res) => {
+// Publish a post immediately (uploads real video if platform is YouTube)
+app.post('/api/schedule/:id/publish', async (req, res) => {
     try {
         const { id } = req.params;
         const posts = loadScheduledPosts();
@@ -312,13 +654,18 @@ app.post('/api/schedule/:id/publish', (req, res) => {
             return res.status(404).json({ error: 'Post not found' });
         }
 
-        posts[index].status = 'published';
-        posts[index].publishedAt = new Date().toISOString();
-
+        const updatedPost = await publishPostRecord(posts[index]);
+        posts[index] = updatedPost;
         saveScheduledPosts(posts);
-        res.json({ message: 'Post published successfully', post: posts[index] });
+
+        res.json({
+            message: updatedPost.platform === 'YouTube'
+                ? 'Video uploaded to YouTube successfully!'
+                : 'Post published successfully',
+            post: updatedPost
+        });
     } catch (error) {
-        res.status(500).json({ error: 'Failed to publish post', details: error.message });
+        res.status(400).json({ error: error.message || 'Failed to publish post' });
     }
 });
 
@@ -327,13 +674,17 @@ app.delete('/api/schedule/:id', (req, res) => {
     try {
         const { id } = req.params;
         let posts = loadScheduledPosts();
-        const initialLength = posts.length;
-        posts = posts.filter(p => p.id !== id);
+        const target = posts.find(p => p.id === id);
 
-        if (posts.length === initialLength) {
+        if (!target) {
             return res.status(404).json({ error: 'Post not found' });
         }
 
+        if (target.videoPath) {
+            cleanupLocalVideo(target.videoPath);
+        }
+
+        posts = posts.filter(p => p.id !== id);
         saveScheduledPosts(posts);
         res.json({ message: 'Post removed from schedule' });
     } catch (error) {

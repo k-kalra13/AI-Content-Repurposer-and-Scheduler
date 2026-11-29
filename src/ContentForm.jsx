@@ -12,7 +12,8 @@ function ContentForm({
   const platforms = [
     { id: 'Instagram', icon: 'fa-instagram', colorClass: 'text-pink-600' },
     { id: 'Twitter', icon: 'fa-twitter', colorClass: 'text-sky-500' },
-    { id: 'LinkedIn', icon: 'fa-linkedin-in', colorClass: 'text-blue-700' }
+    { id: 'LinkedIn', icon: 'fa-linkedin-in', colorClass: 'text-blue-700' },
+    { id: 'YouTube', icon: 'fa-youtube', colorClass: 'text-red-600' }
   ];
 
   const togglePlatform = (platform) => {

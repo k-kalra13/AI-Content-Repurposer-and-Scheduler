@@ -48,10 +48,20 @@ function App() {
       let hasChanges = false;
 
       for (const post of scheduledPosts) {
-        if (post.status === 'scheduled' && post.scheduledDateTime && new Date(post.scheduledDateTime) <= now) {
-          await publishPostNow(post.id);
-          hasChanges = true;
-          showNotification(`🚀 Post scheduled for ${post.platform} is now live!`);
+        if (
+          post.status === 'scheduled' &&
+          !post.publishError &&
+          post.scheduledDateTime &&
+          new Date(post.scheduledDateTime) <= now
+        ) {
+          try {
+            await publishPostNow(post.id);
+            hasChanges = true;
+            showNotification(`🚀 Post scheduled for ${post.platform} is now live!`);
+          } catch (err) {
+            console.warn(`Auto-publish skipped for ${post.id}:`, err.message);
+            hasChanges = true;
+          }
         }
       }
 
@@ -133,8 +143,9 @@ function App() {
 
   // Add a post
   const handleAddPost = async (postData) => {
-    await addScheduledPost(postData);
+    const created = await addScheduledPost(postData);
     await refreshScheduledPosts();
+    return created;
   };
 
   // Update a post

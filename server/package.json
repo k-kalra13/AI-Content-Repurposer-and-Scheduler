@@ -10,10 +10,18 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@google/genai": "^3.6.1",
     "@openrouter/sdk": "^1.2.122",
+    "@resvg/resvg-js": "^2.6.2",
     "axios": "^1.20.0",
     "cors": "^2.8.6",
+    "dejavu-fonts-ttf": "^2.37.3",
     "dotenv": "^17.4.2",
-    "express": "^5.2.1"
+    "express": "^5.2.1",
+    "ffmpeg-static": "^5.3.0",
+    "google-tts-api": "^2.0.2",
+    "googleapis": "^190.0.0",
+    "msedge-tts": "^2.1.1",
+    "multer": "^2.5.0"
   }
 }

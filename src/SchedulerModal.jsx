@@ -1,9 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   PEAK_HOURS, 
   PLATFORM_LIMITS, 
   getNextPeakSlot, 
-  formatScheduledTime 
+  formatScheduledTime,
+  getYouTubeStatus,
+  getYouTubeAuthUrl,
+  disconnectYouTube,
+  uploadVideoFile,
+  generateYouTubeShort,
+  getVideoPreviewUrl
 } from './schedulerService';
 
 function SchedulerModal({ 
@@ -19,6 +25,7 @@ function SchedulerModal({
   const [activeTab, setActiveTab] = useState(initialDraft ? 'compose' : 'queue');
   const [filterPlatform, setFilterPlatform] = useState('All');
   const [toastMessage, setToastMessage] = useState(null);
+  const [toastType, setToastType] = useState('success');
 
   // Compose / Edit state
   const [editingPostId, setEditingPostId] = useState(null);
@@ -28,6 +35,49 @@ function SchedulerModal({
   const [scheduledTime, setScheduledTime] = useState('');
   const [isPeakTime, setIsPeakTime] = useState(false);
 
+  // YouTube-specific compose & connection states
+  const [ytStatus, setYtStatus] = useState({ configured: false, connected: false, missing: [], channelTitle: null });
+  const [videoTitle, setVideoTitle] = useState('');
+  const [privacyStatus, setPrivacyStatus] = useState('private');
+  const [videoPath, setVideoPath] = useState(null);
+  const [videoFilename, setVideoFilename] = useState(null);
+  const [videoOriginalName, setVideoOriginalName] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+  const [isGeneratingShort, setIsGeneratingShort] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [autoGenerateShort, setAutoGenerateShort] = useState(true);
+  const [shortVoice, setShortVoice] = useState('en-US-AndrewMultilingualNeural');
+  const [shortMeta, setShortMeta] = useState(null);
+  const [useYouTubeNativeSchedule, setUseYouTubeNativeSchedule] = useState(false);
+  const [publishingId, setPublishingId] = useState(null);
+  const [previewingQueueId, setPreviewingQueueId] = useState(null);
+
+  const showToast = useCallback((msg, type = 'success') => {
+    setToastType(type);
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
+  }, []);
+
+  const refreshYouTubeStatus = useCallback(async () => {
+    const status = await getYouTubeStatus();
+    setYtStatus(status);
+  }, []);
+
+  useEffect(() => {
+    refreshYouTubeStatus();
+
+    const handleAuthMessage = (event) => {
+      if (event.data && event.data.type === 'YOUTUBE_AUTH_SUCCESS') {
+        refreshYouTubeStatus();
+        showToast(`YouTube connected: ${event.data.channelTitle || 'Success'}!`);
+      }
+    };
+
+    window.addEventListener('message', handleAuthMessage);
+    return () => window.removeEventListener('message', handleAuthMessage);
+  }, [refreshYouTubeStatus, showToast]);
+
   // Initialize draft when modal opens or initialDraft changes
   useEffect(() => {
     if (initialDraft) {
@@ -36,6 +86,14 @@ function SchedulerModal({
       const chosenPlatform = initialDraft.platform || 'LinkedIn';
       setPlatform(chosenPlatform);
       setContent(initialDraft.content || '');
+      setVideoTitle(initialDraft.videoTitle || '');
+      setPrivacyStatus(initialDraft.privacyStatus || 'private');
+      setVideoPath(initialDraft.videoPath || null);
+      setVideoFilename(initialDraft.videoFilename || null);
+      setVideoOriginalName(initialDraft.videoOriginalName || null);
+      setPreviewUrl(initialDraft.videoFilename ? getVideoPreviewUrl(initialDraft.videoFilename) : null);
+      setAutoGenerateShort(initialDraft.autoGenerateShort !== false);
+      setShortMeta(null);
 
       if (initialDraft.scheduledDate && initialDraft.scheduledTime) {
         setScheduledDate(initialDraft.scheduledDate);
@@ -56,11 +114,6 @@ function SchedulerModal({
     }
   }, [initialDraft]);
 
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
-
   const handlePlatformChange = (newPlatform) => {
     setPlatform(newPlatform);
     const peak = getNextPeakSlot(newPlatform);
@@ -75,6 +128,79 @@ function SchedulerModal({
     showToast(`Peak slot ${slotTime} applied!`);
   };
 
+  const handleConnectYouTube = () => {
+    if (!ytStatus.configured) {
+      showToast('Add YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET to server/.env first.', 'error');
+      return;
+    }
+    window.open(getYouTubeAuthUrl(), 'youtube-oauth', 'width=560,height=680');
+  };
+
+  const handleDisconnectYouTube = async () => {
+    try {
+      await disconnectYouTube();
+      await refreshYouTubeStatus();
+      showToast('YouTube account disconnected.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleGenerateShort = async () => {
+    if (!videoTitle.trim() && !content.trim()) {
+      showToast('Enter a Video Title or Description first to generate a Short.', 'error');
+      return;
+    }
+
+    setIsGeneratingShort(true);
+    try {
+      const generated = await generateYouTubeShort({
+        title: videoTitle.trim() || content.trim().split('\n')[0],
+        description: content.trim() || videoTitle.trim(),
+        voice: shortVoice
+      });
+      setVideoPath(generated.videoPath);
+      setVideoFilename(generated.videoFilename);
+      setVideoOriginalName(generated.videoOriginalName);
+      setPreviewUrl(generated.previewUrl);
+      setShortMeta({
+        durationSec: generated.durationSec,
+        sceneCount: generated.sceneCount,
+        scriptProvider: generated.scriptProvider,
+        ttsProvider: generated.ttsProvider
+      });
+      showToast(`Generated ${generated.durationSec}s 9:16 Short and attached automatically!`);
+    } catch (err) {
+      showToast(err.message || 'Failed to generate Short video', 'error');
+    } finally {
+      setIsGeneratingShort(false);
+    }
+  };
+
+  const handleVideoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingVideo(true);
+    try {
+      const uploaded = await uploadVideoFile(file);
+      setVideoPath(uploaded.videoPath);
+      setVideoFilename(uploaded.videoFilename);
+      setVideoOriginalName(uploaded.videoOriginalName);
+      setPreviewUrl(uploaded.previewUrl || getVideoPreviewUrl(uploaded.videoFilename));
+      setShortMeta(null);
+      if (!videoTitle.trim()) {
+        const cleanFileName = uploaded.videoOriginalName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+        setVideoTitle(cleanFileName);
+      }
+      showToast(`Video attached: ${uploaded.videoOriginalName}`);
+    } catch (err) {
+      showToast(err.message || 'Failed to attach video file', 'error');
+    } finally {
+      setIsUploadingVideo(false);
+    }
+  };
+
   const handleEditClick = (post) => {
     setEditingPostId(post.id);
     setPlatform(post.platform);
@@ -82,12 +208,30 @@ function SchedulerModal({
     setScheduledDate(post.scheduledDate);
     setScheduledTime(post.scheduledTime);
     setIsPeakTime(Boolean(post.isPeakTime));
+    setVideoTitle(post.videoTitle || '');
+    setPrivacyStatus(post.privacyStatus || 'private');
+    setVideoPath(post.videoPath || null);
+    setVideoFilename(post.videoFilename || null);
+    setVideoOriginalName(post.videoOriginalName || null);
+    setPreviewUrl(post.videoFilename ? getVideoPreviewUrl(post.videoFilename) : null);
+    setAutoGenerateShort(post.autoGenerateShort !== false);
+    setShortMeta(null);
+    setUseYouTubeNativeSchedule(false);
     setActiveTab('compose');
   };
 
   const handleResetForm = () => {
     setEditingPostId(null);
     setContent('');
+    setVideoTitle('');
+    setPrivacyStatus('private');
+    setVideoPath(null);
+    setVideoFilename(null);
+    setVideoOriginalName(null);
+    setPreviewUrl(null);
+    setShortMeta(null);
+    setAutoGenerateShort(true);
+    setUseYouTubeNativeSchedule(false);
     const peak = getNextPeakSlot(platform);
     setScheduledDate(peak.date);
     setScheduledTime(peak.time);
@@ -99,11 +243,15 @@ function SchedulerModal({
     e.preventDefault();
 
     if (!content.trim()) {
-      alert('Please enter some content for your post.');
+      alert('Please enter some content (or video description) for your post.');
       return;
     }
     if (!scheduledDate || !scheduledTime) {
       alert('Please select a scheduled date and time.');
+      return;
+    }
+    if (platform === 'YouTube' && useYouTubeNativeSchedule && !videoPath && !autoGenerateShort) {
+      showToast('Attach a video or enable auto-generate Short before using YouTube Native Schedule.', 'error');
       return;
     }
 
@@ -115,33 +263,58 @@ function SchedulerModal({
       if (!confirmContinue) return;
     }
 
-    if (editingPostId) {
-      await onUpdatePost(editingPostId, {
-        platform,
-        content: content.trim(),
-        scheduledDate,
-        scheduledTime,
-        isPeakTime
-      });
-      showToast('Post updated successfully!');
-    } else {
-      await onAddPost({
-        platform,
-        content: content.trim(),
-        scheduledDate,
-        scheduledTime,
-        isPeakTime
-      });
-      showToast('Post added to schedule queue!');
-    }
+    const payload = {
+      platform,
+      content: content.trim(),
+      scheduledDate,
+      scheduledTime,
+      isPeakTime,
+      ...(platform === 'YouTube' ? {
+        videoTitle: videoTitle.trim() || content.trim().split('\n')[0].slice(0, 95),
+        privacyStatus,
+        videoPath,
+        videoFilename,
+        videoOriginalName,
+        autoGenerateShort,
+        useYouTubeNativeSchedule
+      } : {})
+    };
 
-    handleResetForm();
-    setActiveTab('queue');
+    setIsSubmitting(true);
+    try {
+      if (editingPostId) {
+        await onUpdatePost(editingPostId, payload);
+        showToast('Post updated successfully!');
+      } else {
+        const created = await onAddPost(payload);
+        showToast(
+          platform === 'YouTube' && useYouTubeNativeSchedule
+            ? 'Short generated, uploaded & natively scheduled on YouTube!'
+            : created?.autoGeneratedShort
+              ? '9:16 Short auto-generated, attached & scheduled!'
+              : 'Post added to schedule queue!'
+        );
+      }
+
+      handleResetForm();
+      setActiveTab('queue');
+    } catch (err) {
+      showToast(err.message || 'Failed to save scheduled post', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handlePublishNow = async (id) => {
-    await onPublishNow(id);
-    showToast('🚀 Post published successfully!');
+    setPublishingId(id);
+    try {
+      await onPublishNow(id);
+      showToast('🚀 Published successfully!');
+    } catch (err) {
+      showToast(err.message || 'Publish failed', 'error');
+    } finally {
+      setPublishingId(null);
+    }
   };
 
   const handleDelete = async (id) => {
@@ -156,6 +329,10 @@ function SchedulerModal({
     setEditingPostId(null);
     setPlatform(post.platform);
     setContent(post.content);
+    setVideoTitle(post.videoTitle || '');
+    setPrivacyStatus(post.privacyStatus || 'private');
+    setVideoPath(null);
+    setVideoOriginalName(null);
     setScheduledDate(peak.date);
     setScheduledTime(peak.time);
     setIsPeakTime(true);
@@ -193,6 +370,11 @@ function SchedulerModal({
           bg: 'bg-pink-100 text-pink-800 border-pink-200',
           icon: 'fa-brands fa-instagram text-pink-600'
         };
+      case 'YouTube':
+        return {
+          bg: 'bg-red-100 text-red-800 border-red-200',
+          icon: 'fa-brands fa-youtube text-red-600'
+        };
       default:
         return {
           bg: 'bg-slate-100 text-slate-800 border-slate-200',
@@ -211,8 +393,12 @@ function SchedulerModal({
         
         {/* Toast Alert */}
         {toastMessage && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold py-2 px-4 rounded-full shadow-lg flex items-center gap-2 border border-slate-700 animate-bounce">
-            <i className="fa-solid fa-circle-check text-emerald-400"></i>
+          <div className={`absolute top-4 left-1/2 -translate-x-1/2 z-50 text-white text-xs font-semibold py-2 px-4 rounded-full shadow-lg flex items-center gap-2 border ${
+            toastType === 'error'
+              ? 'bg-red-600 border-red-500'
+              : 'bg-slate-900 border-slate-700'
+          }`}>
+            <i className={`fa-solid ${toastType === 'error' ? 'fa-triangle-exclamation text-amber-200' : 'fa-circle-check text-emerald-400'}`}></i>
             <span>{toastMessage}</span>
           </div>
         )}
@@ -229,13 +415,34 @@ function SchedulerModal({
                   Smart Social Media Scheduler
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Plan, automate, and publish content at peak engagement hours
+                  Plan, automate, and upload content including YouTube videos at peak hours
                 </p>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
+            {/* YouTube Connected Pill */}
+            {ytStatus.connected ? (
+              <span className="hidden md:inline-flex items-center gap-1.5 text-xs bg-red-50 text-red-700 border border-red-200 px-2.5 py-1.5 rounded-xl font-medium">
+                <i className="fa-brands fa-youtube text-red-600"></i>
+                <span className="max-w-[120px] truncate">{ytStatus.channelTitle}</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setPlatform('YouTube');
+                  setActiveTab('compose');
+                }}
+                className="hidden md:inline-flex items-center gap-1.5 text-xs bg-white hover:bg-red-50 text-slate-600 hover:text-red-700 border border-slate-200 hover:border-red-200 px-2.5 py-1.5 rounded-xl font-medium transition"
+                title="Connect your YouTube channel"
+              >
+                <i className="fa-brands fa-youtube text-red-500"></i>
+                <span>Connect YouTube</span>
+              </button>
+            )}
+
             {/* Quick stats pills */}
             <div className="hidden sm:flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 text-xs shadow-2xs">
               <span className="font-semibold text-indigo-600 flex items-center gap-1">
@@ -313,10 +520,10 @@ function SchedulerModal({
             <div className="space-y-4">
               {/* Filter controls */}
               <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600">
                   <i className="fa-solid fa-filter text-slate-400"></i>
-                  <span>Filter by Platform:</span>
-                  {['All', 'LinkedIn', 'Twitter', 'Instagram'].map(plat => (
+                  <span>Filter:</span>
+                  {['All', 'LinkedIn', 'Twitter', 'Instagram', 'YouTube'].map(plat => (
                     <button
                       key={plat}
                       onClick={() => setFilterPlatform(plat)}
@@ -351,7 +558,7 @@ function SchedulerModal({
                   </div>
                   <h4 className="text-base font-bold text-slate-800 mb-1">No posts scheduled yet</h4>
                   <p className="text-xs text-slate-500 max-w-md mx-auto mb-5">
-                    Generate content with our AI repurposer, or manually queue a post to publish at peak engagement times.
+                    Generate content with our AI repurposer, or manually queue a post or YouTube video to publish at peak engagement times.
                   </p>
                   <button
                     onClick={() => {
@@ -369,6 +576,7 @@ function SchedulerModal({
                     const badge = getPlatformBadge(post.platform);
                     const timeInfo = formatScheduledTime(post.scheduledDate, post.scheduledTime, post.scheduledDateTime);
                     const limit = PLATFORM_LIMITS[post.platform] || 2000;
+                    const isPublishingThis = publishingId === post.id;
                     
                     return (
                       <div 
@@ -378,7 +586,7 @@ function SchedulerModal({
                         <div>
                           {/* Card header */}
                           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className={`text-xs font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1.5 ${badge.bg}`}>
                                 <i className={badge.icon}></i>
                                 <span>{post.platform === 'Twitter' ? 'Twitter / X' : post.platform}</span>
@@ -398,12 +606,83 @@ function SchedulerModal({
                                   <i className="fa-solid fa-bolt text-purple-500"></i> Peak Slot
                                 </span>
                               )}
+
+                              {post.youtubeNativeScheduled && (
+                                <span className="text-[10px] bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded-md font-semibold flex items-center gap-1">
+                                  <i className="fa-brands fa-youtube"></i> Pre-uploaded to YouTube
+                                </span>
+                              )}
                             </div>
 
                             <span className="text-xs text-slate-500">
                               {timeInfo.formatted}
                             </span>
                           </div>
+
+                          {/* YouTube Metadata Bar */}
+                          {post.platform === 'YouTube' && (
+                            <div className="mb-2.5 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2 bg-red-50/50 border border-red-100 rounded-xl px-3 py-2 text-xs">
+                                <div className="flex items-center gap-2 text-slate-700 font-semibold">
+                                  <i className="fa-solid fa-film text-red-500"></i>
+                                  <span>{post.videoTitle || 'Untitled Video'}</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {post.videoOriginalName ? (
+                                    <span className="text-[11px] bg-white text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md font-medium">
+                                      <i className="fa-solid fa-file-video mr-1"></i>{post.videoOriginalName}
+                                      {post.shortDurationSec ? ` (${post.shortDurationSec}s)` : ''}
+                                    </span>
+                                  ) : post.youtubeNativeScheduled ? (
+                                    <a href={post.studioUrl || post.publishedUrl} target="_blank" rel="noreferrer" className="text-[11px] text-red-600 underline font-medium">
+                                      View in YouTube Studio
+                                    </a>
+                                  ) : post.autoGenerateShort !== false ? (
+                                    <span className="text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-md font-medium">
+                                      <i className="fa-solid fa-wand-magic-sparkles mr-1"></i>Auto-Short on publish
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md font-medium">
+                                      <i className="fa-solid fa-triangle-exclamation mr-1"></i>No video attached
+                                    </span>
+                                  )}
+
+                                  {post.videoFilename && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPreviewingQueueId(previewingQueueId === post.id ? null : post.id)}
+                                      className="text-[11px] bg-slate-800 hover:bg-slate-900 text-white px-2 py-0.5 rounded-md font-medium transition"
+                                    >
+                                      <i className={`fa-solid ${previewingQueueId === post.id ? 'fa-eye-slash' : 'fa-play'} mr-1`}></i>
+                                      {previewingQueueId === post.id ? 'Hide Preview' : 'Preview Short'}
+                                    </button>
+                                  )}
+
+                                  <span className="text-[10px] uppercase bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md">
+                                    {post.privacyStatus || 'private'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {previewingQueueId === post.id && post.videoFilename && (
+                                <div className="bg-slate-900 rounded-xl p-2 flex justify-center">
+                                  <video
+                                    src={getVideoPreviewUrl(post.videoFilename)}
+                                    controls
+                                    className="max-h-72 rounded-lg"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Publish Error Banner if any */}
+                          {post.publishError && (
+                            <div className="mb-2.5 bg-red-50 border border-red-200 text-red-700 text-xs px-3 py-2 rounded-xl flex items-center gap-2">
+                              <i className="fa-solid fa-circle-exclamation"></i>
+                              <span>{post.publishError}</span>
+                            </div>
+                          )}
 
                           {/* Post Content */}
                           <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed mb-4 bg-slate-50/60 p-3 rounded-xl border border-slate-100">
@@ -420,11 +699,12 @@ function SchedulerModal({
                           <div className="flex items-center gap-2">
                             <button
                               onClick={() => handlePublishNow(post.id)}
-                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-3 py-1 rounded-lg transition flex items-center gap-1 shadow-2xs"
-                              title="Publish right now"
+                              disabled={isPublishingThis}
+                              className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-medium px-3 py-1 rounded-lg transition flex items-center gap-1 shadow-2xs"
+                              title={post.platform === 'YouTube' ? 'Upload to YouTube now' : 'Publish right now'}
                             >
-                              <i className="fa-solid fa-paper-plane text-xs"></i>
-                              <span>Publish Now</span>
+                              <i className={`fa-solid ${isPublishingThis ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'} text-xs`}></i>
+                              <span>{isPublishingThis ? 'Uploading...' : post.platform === 'YouTube' ? 'Upload Now' : 'Publish Now'}</span>
                             </button>
 
                             <button
@@ -481,11 +761,12 @@ function SchedulerModal({
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                     Target Platform
                   </label>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {[
                       { id: 'LinkedIn', label: 'LinkedIn', icon: 'fa-linkedin-in', color: 'hover:border-blue-500', active: 'border-blue-600 bg-blue-50/60 text-blue-800' },
                       { id: 'Twitter', label: 'Twitter / X', icon: 'fa-twitter', color: 'hover:border-sky-500', active: 'border-sky-600 bg-sky-50/60 text-sky-800' },
-                      { id: 'Instagram', label: 'Instagram', icon: 'fa-instagram', color: 'hover:border-pink-500', active: 'border-pink-600 bg-pink-50/60 text-pink-800' }
+                      { id: 'Instagram', label: 'Instagram', icon: 'fa-instagram', color: 'hover:border-pink-500', active: 'border-pink-600 bg-pink-50/60 text-pink-800' },
+                      { id: 'YouTube', label: 'YouTube', icon: 'fa-youtube', color: 'hover:border-red-500', active: 'border-red-600 bg-red-50/60 text-red-800' }
                     ].map(p => (
                       <button
                         type="button"
@@ -504,11 +785,192 @@ function SchedulerModal({
                   </div>
                 </div>
 
+                {/* YouTube Connection + Video Upload Section */}
+                {platform === 'YouTube' && (
+                  <div className="bg-red-50/40 border border-red-200 rounded-xl p-4 space-y-4">
+                    {/* OAuth Status Row */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-red-100">
+                      <div className="flex items-center gap-2">
+                        <i className="fa-brands fa-youtube text-red-600 text-lg"></i>
+                        <div>
+                          <p className="text-xs font-bold text-slate-800">
+                            {ytStatus.connected
+                              ? `Connected: ${ytStatus.channelTitle}`
+                              : ytStatus.configured
+                                ? 'YouTube OAuth Ready — Channel Not Connected'
+                                : 'YouTube OAuth Credentials Needed in server/.env'}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {ytStatus.connected
+                              ? 'Videos will upload directly to your YouTube channel.'
+                              : ytStatus.configured
+                                ? 'Click Connect YouTube to authorize video uploads.'
+                                : `Missing: ${(ytStatus.missing || []).join(', ')}`}
+                          </p>
+                        </div>
+                      </div>
+
+                      {ytStatus.connected ? (
+                        <button
+                          type="button"
+                          onClick={handleDisconnectYouTube}
+                          className="text-xs bg-white hover:bg-red-100 text-red-700 border border-red-200 px-3 py-1.5 rounded-lg font-semibold transition"
+                        >
+                          Disconnect
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleConnectYouTube}
+                          className="text-xs bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg font-semibold transition flex items-center gap-1.5 shadow-2xs"
+                        >
+                          <i className="fa-brands fa-google"></i>
+                          <span>Connect YouTube</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Video Title & Privacy */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="sm:col-span-2">
+                        <label htmlFor="ytVideoTitle" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                          YouTube Video Title
+                        </label>
+                        <input
+                          id="ytVideoTitle"
+                          type="text"
+                          maxLength={100}
+                          value={videoTitle}
+                          onChange={(e) => setVideoTitle(e.target.value)}
+                          placeholder="Auto-uses first line of description if left blank"
+                          className="w-full p-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-red-400 focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="ytPrivacy" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                          Visibility
+                        </label>
+                        <select
+                          id="ytPrivacy"
+                          value={privacyStatus}
+                          onChange={(e) => setPrivacyStatus(e.target.value)}
+                          className="w-full p-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-red-400 focus:outline-none"
+                        >
+                          <option value="private">Private</option>
+                          <option value="unlisted">Unlisted</option>
+                          <option value="public">Public</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* AI Short Generator + Manual Video Picker */}
+                    <div className="space-y-3">
+                      <div className="bg-white border border-red-200 rounded-xl p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                              <i className="fa-solid fa-wand-magic-sparkles text-indigo-600"></i>
+                              <span>Auto-Generate 9:16 YouTube Short (Free & Cross-Platform)</span>
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              Creates a narrated vertical MP4 Short from your Title &amp; Description and attaches it automatically.
+                            </p>
+                          </div>
+
+                          <select
+                            aria-label="Voiceover style"
+                            value={shortVoice}
+                            onChange={(e) => setShortVoice(e.target.value)}
+                            className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50 text-slate-700"
+                          >
+                            <option value="en-US-AndrewMultilingualNeural">Andrew (US Male)</option>
+                            <option value="en-US-AriaNeural">Aria (US Female)</option>
+                            <option value="en-GB-SoniaNeural">Sonia (UK Female)</option>
+                            <option value="en-IN-NeerjaNeural">Neerja (IN Female)</option>
+                          </select>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={handleGenerateShort}
+                            disabled={isGeneratingShort || isUploadingVideo}
+                            className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-2xs"
+                          >
+                            <i className={`fa-solid ${isGeneratingShort ? 'fa-circle-notch fa-spin' : 'fa-clapperboard'}`}></i>
+                            <span>{isGeneratingShort ? 'Rendering 9:16 Short...' : 'Generate Short & Attach'}</span>
+                          </button>
+
+                          <label className="cursor-pointer bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-semibold px-3.5 py-2 rounded-xl transition flex items-center gap-2">
+                            <i className={`fa-solid ${isUploadingVideo ? 'fa-circle-notch fa-spin text-red-500' : 'fa-upload text-red-500'}`}></i>
+                            <span>{isUploadingVideo ? 'Attaching...' : videoOriginalName ? 'Replace with Custom Video' : 'Or Upload Custom Video'}</span>
+                            <input
+                              type="file"
+                              accept="video/*"
+                              onChange={handleVideoFileChange}
+                              disabled={isUploadingVideo || isGeneratingShort}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+
+                        {!videoPath && (
+                          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                            <input
+                              type="checkbox"
+                              checked={autoGenerateShort}
+                              onChange={(e) => setAutoGenerateShort(e.target.checked)}
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <span>Auto-generate &amp; attach Short automatically when clicking <strong>Add Post to Queue</strong></span>
+                          </label>
+                        )}
+
+                        {videoOriginalName && (
+                          <div className="space-y-2 pt-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5">
+                                <i className="fa-solid fa-file-video"></i>
+                                <span>{videoOriginalName}</span>
+                              </span>
+                              {shortMeta && (
+                                <span className="text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-1 rounded-lg font-medium">
+                                  {shortMeta.durationSec}s • {shortMeta.sceneCount} scenes • {shortMeta.ttsProvider}
+                                </span>
+                              )}
+                            </div>
+
+                            {previewUrl && (
+                              <div className="bg-slate-900 rounded-xl p-2 flex justify-center">
+                                <video src={previewUrl} controls className="max-h-64 rounded-lg" />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Optional Native YouTube Schedule Toggle */}
+                    {ytStatus.connected && (videoPath || autoGenerateShort) && !editingPostId && (
+                      <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={useYouTubeNativeSchedule}
+                          onChange={(e) => setUseYouTubeNativeSchedule(e.target.checked)}
+                          className="rounded border-slate-300 text-red-600 focus:ring-red-500"
+                        />
+                        <span>Upload to YouTube immediately and use YouTube's native <code>publishAt</code> schedule</span>
+                      </label>
+                    )}
+                  </div>
+                )}
+
                 {/* Content Textarea */}
                 <div>
                   <div className="flex justify-between items-center mb-1.5">
                     <label htmlFor="modalContent" className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Post Content
+                      {platform === 'YouTube' ? 'Video Description / Script' : 'Post Content'}
                     </label>
                     <span className={`text-xs ${isOverLimit ? 'text-red-600 font-bold' : 'text-slate-400'}`}>
                       {content.length} / {charLimit} characters
@@ -520,7 +982,7 @@ function SchedulerModal({
                     rows="6"
                     value={content}
                     onChange={(e) => setContent(e.target.value)}
-                    placeholder="Draft or paste your content here..."
+                    placeholder={platform === 'YouTube' ? 'Enter your YouTube video description, timestamps, and hashtags...' : 'Draft or paste your content here...'}
                     className={`w-full p-3.5 border rounded-xl text-sm text-slate-800 resize-none focus:outline-none focus:ring-2 ${
                       isOverLimit 
                         ? 'border-red-300 focus:ring-red-400 bg-red-50/20' 
@@ -598,10 +1060,19 @@ function SchedulerModal({
                 <div className="pt-2 flex items-center gap-3">
                   <button
                     type="submit"
-                    className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-xl transition duration-150 flex items-center justify-center gap-2 shadow-md shadow-indigo-100"
+                    disabled={isUploadingVideo || isGeneratingShort || isSubmitting}
+                    className="flex-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold py-3 rounded-xl transition duration-150 flex items-center justify-center gap-2 shadow-md shadow-indigo-100"
                   >
-                    <i className="fa-solid fa-calendar-check"></i>
-                    <span>{editingPostId ? 'Update Scheduled Post' : 'Add Post to Queue'}</span>
+                    <i className={`fa-solid ${(isSubmitting || isGeneratingShort) ? 'fa-circle-notch fa-spin' : 'fa-calendar-check'}`}></i>
+                    <span>
+                      {isSubmitting
+                        ? (platform === 'YouTube' && !videoPath && autoGenerateShort ? 'Generating Short & Scheduling...' : 'Scheduling...')
+                        : editingPostId
+                          ? 'Update Scheduled Post'
+                          : platform === 'YouTube' && useYouTubeNativeSchedule
+                            ? 'Upload & Schedule on YouTube'
+                            : 'Add Post to Queue'}
+                    </span>
                   </button>
 
                   <button
@@ -620,10 +1091,10 @@ function SchedulerModal({
           {activeTab === 'history' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600">
                   <i className="fa-solid fa-filter text-slate-400"></i>
-                  <span>Filter by Platform:</span>
-                  {['All', 'LinkedIn', 'Twitter', 'Instagram'].map(plat => (
+                  <span>Filter:</span>
+                  {['All', 'LinkedIn', 'Twitter', 'Instagram', 'YouTube'].map(plat => (
                     <button
                       key={plat}
                       onClick={() => setFilterPlatform(plat)}
@@ -666,11 +1137,16 @@ function SchedulerModal({
                         className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs flex flex-col justify-between"
                       >
                         <div>
-                          <div className="flex items-center justify-between mb-2">
-                            <span className={`text-xs font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1.5 ${badge.bg}`}>
-                              <i className={badge.icon}></i>
-                              <span>{post.platform === 'Twitter' ? 'Twitter / X' : post.platform}</span>
-                            </span>
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div className="flex items-center gap-2">
+                              <span className={`text-xs font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1.5 ${badge.bg}`}>
+                                <i className={badge.icon}></i>
+                                <span>{post.platform === 'Twitter' ? 'Twitter / X' : post.platform}</span>
+                              </span>
+                              {post.videoTitle && (
+                                <span className="text-xs font-semibold text-slate-700">{post.videoTitle}</span>
+                              )}
+                            </div>
 
                             <span className="text-xs text-emerald-600 font-medium flex items-center gap-1">
                               <i className="fa-solid fa-circle-check"></i> Published: {pubDate}
@@ -682,12 +1158,24 @@ function SchedulerModal({
                           </p>
                         </div>
 
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
                           <span className="text-slate-400 text-[11px]">
                             {post.content.length} characters
                           </span>
 
                           <div className="flex items-center gap-2">
+                            {post.publishedUrl && (
+                              <a
+                                href={post.publishedUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-xs text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2.5 py-1 rounded-lg transition flex items-center gap-1 font-medium"
+                              >
+                                <i className="fa-brands fa-youtube"></i>
+                                <span>Watch on YouTube</span>
+                              </a>
+                            )}
+
                             <button
                               onClick={() => handleRequeue(post)}
                               className="text-xs text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-lg transition flex items-center gap-1"

@@ -23,6 +23,13 @@ dist-ssr
 *.sln
 *.sw?
 
-# Environment files
+# Environment & YouTube runtime files
 .env
+.env.*
+!.env.example
 server/.env
+server/.env.*
+!server/.env.example
+server/youtube_tokens.json
+client_secret*.json
+server/uploads/
