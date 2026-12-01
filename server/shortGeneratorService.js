@@ -399,7 +399,7 @@ async function generateShortVideo({ title, description, outputDir, voice }) {
 
         const args = ['-y'];
         for (let i = 0; i < pngPaths.length; i++) {
-            args.push('-loop', '1', '-t', String(durations[i]), '-i', pngPaths[i]);
+            args.push('-framerate', '2', '-loop', '1', '-t', String(durations[i]), '-i', pngPaths[i]);
         }
 
         const audioInputIndex = pngPaths.length;
@@ -417,10 +417,12 @@ async function generateShortVideo({ title, description, outputDir, voice }) {
             '-filter_complex', filterComplex,
             '-map', '[v]',
             '-map', `${audioInputIndex}:a`,
-            '-r', '30',
+            '-r', '24',
+            '-threads', '2',
             '-c:v', 'libx264',
-            '-preset', 'fast',
-            '-crf', '23',
+            '-preset', 'ultrafast',
+            '-tune', 'stillimage',
+            '-crf', '24',
             '-c:a', 'aac',
             '-b:a', '128k',
             '-shortest',
