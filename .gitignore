@@ -33,3 +33,5 @@ server/.env.*
 server/youtube_tokens.json
 client_secret*.json
 server/uploads/
+.vercel
+.env*
