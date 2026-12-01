@@ -2,7 +2,11 @@ const fs = require('fs');
 const path = require('path');
 const { google } = require('googleapis');
 
-const TOKENS_FILE = path.join(__dirname, 'youtube_tokens.json');
+const STORAGE_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || __dirname;
+if (!fs.existsSync(STORAGE_DIR)) {
+    fs.mkdirSync(STORAGE_DIR, { recursive: true });
+}
+const TOKENS_FILE = path.join(STORAGE_DIR, 'youtube_tokens.json');
 const DEFAULT_REDIRECT_URI = 'http://localhost:5000/auth/youtube/callback';
 
 function getMissingEnvVars() {

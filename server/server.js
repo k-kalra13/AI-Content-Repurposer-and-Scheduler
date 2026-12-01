@@ -14,8 +14,12 @@ app.use(cors());
 app.use(express.json());
 
 const PORT = process.env.PORT || 5000;
-const DATA_FILE = path.join(__dirname, 'scheduled_posts.json');
-const UPLOADS_DIR = path.join(__dirname, 'uploads');
+const STORAGE_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || __dirname;
+if (!fs.existsSync(STORAGE_DIR)) {
+    fs.mkdirSync(STORAGE_DIR, { recursive: true });
+}
+const DATA_FILE = path.join(STORAGE_DIR, 'scheduled_posts.json');
+const UPLOADS_DIR = path.join(STORAGE_DIR, 'uploads');
 
 function getRequestBaseUrl(req) {
     return (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
