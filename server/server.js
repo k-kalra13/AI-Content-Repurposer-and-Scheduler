@@ -9,12 +9,25 @@ const youtubeService = require('./youtubeService');
 const shortGeneratorService = require('./shortGeneratorService');
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(cors());
 app.use(express.json());
 
-const PORT = 5000;
+const PORT = process.env.PORT || 5000;
 const DATA_FILE = path.join(__dirname, 'scheduled_posts.json');
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
+
+function getRequestBaseUrl(req) {
+    return (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+}
+
+app.get('/', (req, res) => {
+    res.json({ status: 'ok', service: 'social-spark-scheduler-backend' });
+});
+
+app.get('/health', (req, res) => {
+    res.json({ status: 'ok' });
+});
 
 if (!fs.existsSync(UPLOADS_DIR)) {
     fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -423,7 +436,7 @@ app.post('/api/youtube/generate-short', async (req, res) => {
 
         res.status(201).json({
             ...result,
-            previewUrl: `http://localhost:${PORT}/api/uploads/${result.videoFilename}`
+            previewUrl: `${getRequestBaseUrl(req)}/api/uploads/${result.videoFilename}`
         });
     } catch (error) {
         console.error('[ShortGenerator] Error:', error);
@@ -445,7 +458,7 @@ app.post('/api/upload-video', (req, res) => {
             videoOriginalName: req.file.originalname,
             videoSize: req.file.size,
             videoPath: req.file.path,
-            previewUrl: `http://localhost:${PORT}/api/uploads/${req.file.filename}`
+            previewUrl: `${getRequestBaseUrl(req)}/api/uploads/${req.file.filename}`
         });
     });
 });
