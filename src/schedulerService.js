@@ -1,4 +1,6 @@
-const API_BASE_URL = 'http://localhost:5000/api';
+const RAW_SERVER_URL = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000' : '')).replace(/\/$/, '');
+export const SERVER_BASE_URL = RAW_SERVER_URL;
+export const API_BASE_URL = `${RAW_SERVER_URL}/api`;
 const STORAGE_KEY = 'ai_content_repurposer_scheduled_posts';
 
 // Initial starter posts if no posts are present in server or localStorage
@@ -169,7 +171,11 @@ export async function addScheduledPost(postData) {
       body: JSON.stringify(postData)
     });
   } catch {
-    // Backend offline or unreachable, fall back to local storage
+    response = null;
+  }
+
+  // Fallback to localStorage when backend is offline or scheduler endpoints aren't mounted (e.g. Vercel serverless mode)
+  if (!response || response.status === 404 || response.status === 405) {
     const current = getLocalPosts();
     const updated = [...current, newPost];
     setLocalPosts(updated);
@@ -292,7 +298,10 @@ export async function publishPostNow(id) {
       method: 'POST'
     });
   } catch {
-    // Backend offline, fall back to local storage
+    response = null;
+  }
+
+  if (!response || response.status === 404 || response.status === 405) {
     const current = getLocalPosts();
     let published = null;
     const updatedList = current.map(p => {
@@ -336,14 +345,14 @@ export async function getYouTubeStatus() {
   return {
     configured: false,
     connected: false,
-    missing: ['SERVER_OFFLINE'],
-    redirectUri: 'http://localhost:5000/auth/youtube/callback',
+    missing: [SERVER_BASE_URL ? 'SERVER_OFFLINE' : 'PERSISTENT_BACKEND_NOT_SET'],
+    redirectUri: SERVER_BASE_URL ? `${SERVER_BASE_URL}/auth/youtube/callback` : '',
     channelTitle: null
   };
 }
 
 export function getYouTubeAuthUrl() {
-  return 'http://localhost:5000/auth/youtube';
+  return `${SERVER_BASE_URL}/auth/youtube`;
 }
 
 export async function disconnectYouTube() {

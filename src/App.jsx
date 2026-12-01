@@ -4,6 +4,7 @@ import ContentForm from './ContentForm';
 import OutputStream from './OutputStream';
 import SchedulerModal from './SchedulerModal';
 import { 
+  API_BASE_URL,
   getScheduledPosts, 
   addScheduledPost, 
   batchSchedulePosts, 
@@ -88,7 +89,7 @@ function App() {
     setGeneratedContent(null);
 
     try {
-      const response = await fetch('http://localhost:5000/api/repurpose', {
+      const response = await fetch(`${API_BASE_URL}/repurpose`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -101,14 +102,15 @@ function App() {
       });
 
       if (!response.ok) {
-        throw new Error('Network response was not ok');
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || 'Repurposing request failed');
       }
 
       const data = await response.json();
       setGeneratedContent(data);
     } catch (error) {
       console.error("Failed to fetch:", error);
-      alert("Failed to connect to the repurposing server. Please ensure the server is running on port 5000.");
+      alert(error.message || "Failed to connect to the repurposing server.");
     } finally {
       setIsProcessing(false);
     }

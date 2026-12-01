@@ -141,7 +141,40 @@ async function publishPostRecord(post) {
     };
 }
 
-// Check and auto-publish past-due scheduled posts every minute
+const publishingIds = new Set();
+
+async function publishPostById(id) {
+    if (publishingIds.has(id)) {
+        const current = loadScheduledPosts().find(p => p.id === id);
+        if (current) return current;
+        throw new Error('Post upload is already in progress');
+    }
+
+    publishingIds.add(id);
+    try {
+        const posts = loadScheduledPosts();
+        const index = posts.findIndex(p => p.id === id);
+        if (index === -1) {
+            throw new Error('Post not found');
+        }
+        if (posts[index].status === 'published') {
+            return posts[index];
+        }
+
+        const updatedPost = await publishPostRecord(posts[index]);
+        const latestPosts = loadScheduledPosts();
+        const latestIdx = latestPosts.findIndex(p => p.id === id);
+        if (latestIdx !== -1) {
+            latestPosts[latestIdx] = updatedPost;
+            saveScheduledPosts(latestPosts);
+        }
+        return updatedPost;
+    } finally {
+        publishingIds.delete(id);
+    }
+}
+
+// Check and auto-publish past-due scheduled posts every 15 seconds
 let isAutoPublishRunning = false;
 setInterval(async () => {
     if (isAutoPublishRunning) return;
@@ -150,32 +183,32 @@ setInterval(async () => {
     try {
         const posts = loadScheduledPosts();
         const now = new Date();
-        let updated = false;
 
-        for (let i = 0; i < posts.length; i++) {
-            const post = posts[i];
-            if (post.status === 'scheduled' && post.scheduledDateTime && new Date(post.scheduledDateTime) <= now) {
+        for (const post of posts) {
+            if (
+                post.status === 'scheduled' &&
+                !publishingIds.has(post.id) &&
+                post.scheduledDateTime &&
+                new Date(post.scheduledDateTime) <= now
+            ) {
                 try {
-                    posts[i] = await publishPostRecord(post);
-                    updated = true;
+                    await publishPostById(post.id);
+                    console.log(`[Scheduler] Auto-published ${post.id} (${post.platform}) at ${now.toLocaleTimeString()}`);
                 } catch (err) {
-                    if (post.publishError !== err.message) {
-                        posts[i] = { ...post, publishError: err.message };
-                        updated = true;
+                    const latestPosts = loadScheduledPosts();
+                    const idx = latestPosts.findIndex(p => p.id === post.id);
+                    if (idx !== -1 && latestPosts[idx].publishError !== err.message) {
+                        latestPosts[idx] = { ...latestPosts[idx], publishError: err.message };
+                        saveScheduledPosts(latestPosts);
                     }
                     console.error(`[Scheduler] Auto-publish failed for ${post.id} (${post.platform}):`, err.message);
                 }
             }
         }
-
-        if (updated) {
-            saveScheduledPosts(posts);
-            console.log(`[Scheduler] Processed due posts at ${now.toLocaleTimeString()}`);
-        }
     } finally {
         isAutoPublishRunning = false;
     }
-}, 60000);
+}, 15000);
 
 app.post('/api/repurpose', async (req, res) => {
     const { rawThoughts, platforms, wordCount } = req.body;
@@ -647,16 +680,7 @@ app.put('/api/schedule/:id', async (req, res) => {
 app.post('/api/schedule/:id/publish', async (req, res) => {
     try {
         const { id } = req.params;
-        const posts = loadScheduledPosts();
-        const index = posts.findIndex(p => p.id === id);
-
-        if (index === -1) {
-            return res.status(404).json({ error: 'Post not found' });
-        }
-
-        const updatedPost = await publishPostRecord(posts[index]);
-        posts[index] = updatedPost;
-        saveScheduledPosts(posts);
+        const updatedPost = await publishPostById(id);
 
         res.json({
             message: updatedPost.platform === 'YouTube'
@@ -665,7 +689,8 @@ app.post('/api/schedule/:id/publish', async (req, res) => {
             post: updatedPost
         });
     } catch (error) {
-        res.status(400).json({ error: error.message || 'Failed to publish post' });
+        const status = error.message === 'Post not found' ? 404 : 400;
+        res.status(status).json({ error: error.message || 'Failed to publish post' });
     }
 });
 

@@ -798,14 +798,18 @@ function SchedulerModal({
                               ? `Connected: ${ytStatus.channelTitle}`
                               : ytStatus.configured
                                 ? 'YouTube OAuth Ready — Channel Not Connected'
-                                : 'YouTube OAuth Credentials Needed in server/.env'}
+                                : ytStatus.missing?.includes('PERSISTENT_BACKEND_NOT_SET')
+                                  ? 'Persistent Node Backend Required for YouTube Uploads'
+                                  : 'YouTube OAuth Credentials Needed in server/.env'}
                           </p>
                           <p className="text-[11px] text-slate-500">
                             {ytStatus.connected
                               ? 'Videos will upload directly to your YouTube channel.'
                               : ytStatus.configured
                                 ? 'Click Connect YouTube to authorize video uploads.'
-                                : `Missing: ${(ytStatus.missing || []).join(', ')}`}
+                                : ytStatus.missing?.includes('PERSISTENT_BACKEND_NOT_SET')
+                                  ? 'Deploy server/ to Render or Railway and set VITE_API_URL in Vercel to enable live YouTube uploads & Short rendering.'
+                                  : `Missing: ${(ytStatus.missing || []).join(', ')}`}
                           </p>
                         </div>
                       </div>
@@ -1164,6 +1168,11 @@ function SchedulerModal({
                           </span>
 
                           <div className="flex items-center gap-2">
+                            {post.platform === 'YouTube' && post.privacyStatus && (
+                              <span className="text-[10px] uppercase bg-slate-100 text-slate-600 px-2 py-1 rounded-md font-semibold">
+                                {post.privacyStatus}
+                              </span>
+                            )}
                             {post.publishedUrl && (
                               <a
                                 href={post.publishedUrl}
@@ -1173,6 +1182,17 @@ function SchedulerModal({
                               >
                                 <i className="fa-brands fa-youtube"></i>
                                 <span>Watch on YouTube</span>
+                              </a>
+                            )}
+                            {post.studioUrl && (
+                              <a
+                                href={post.studioUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-xs text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200 px-2.5 py-1 rounded-lg transition flex items-center gap-1 font-medium"
+                              >
+                                <i className="fa-solid fa-sliders"></i>
+                                <span>Studio</span>
                               </a>
                             )}
 
