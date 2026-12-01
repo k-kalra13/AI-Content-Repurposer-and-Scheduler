@@ -89,7 +89,8 @@ function App() {
     setGeneratedContent(null);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/repurpose`, {
+      const repurposeUrl = import.meta.env.PROD ? '/api/repurpose' : `${API_BASE_URL}/repurpose`;
+      const response = await fetch(repurposeUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
