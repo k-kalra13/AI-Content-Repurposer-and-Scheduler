@@ -274,8 +274,8 @@ ${rawThoughts}
                 route: 'fallback',
                 models: [
                     'google/gemma-4-26b-a4b-it:free',
-                    'google/gemma-4-31b-it:free',
-                    'liquid/lfm-2.5-2.6b:free'
+                    'meta-llama/llama-3.3-70b-instruct:free',
+                    'openrouter/free'
                 ],
                 messages: [
                     { role: 'user', content: prompt }
