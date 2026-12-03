@@ -4,6 +4,8 @@ import { PLATFORM_LIMITS } from './schedulerService';
 function OutputStream({ 
   isProcessing, 
   generatedContent, 
+  repurposeError = null,
+  onRetry,
   selectedPlatforms, 
   onSchedulePost,
   onBatchSchedule,
@@ -58,6 +60,7 @@ function OutputStream({
 
   let statusText = "Waiting for raw text input...";
   if (isProcessing) statusText = "AI processing (Fixing grammar & formatting)...";
+  else if (repurposeError) statusText = "Generation failed";
   else if (generatedContent) statusText = "Grammar corrected and reformatted successfully!";
 
   return (
@@ -68,11 +71,29 @@ function OutputStream({
       </h3>
 
       <div id="outputContainer" className="flex-grow flex flex-col gap-5 overflow-y-auto max-h-[640px] pr-1">
-        {!isProcessing && !generatedContent && (
+        {!isProcessing && !generatedContent && !repurposeError && (
           <div className="flex flex-col items-center justify-center h-full text-slate-400 border-2 border-dashed border-slate-100 rounded-xl p-12 text-center my-auto">
             <i className="fa-solid fa-file-pen text-4xl mb-2 text-slate-300"></i>
             <p className="text-sm font-medium text-slate-500">Your grammatically corrected and customized posts will show up here.</p>
             <p className="text-xs text-slate-400 mt-1">Slang and broken sentences will be automatically transformed into clean, platform-optimized English, ready to be scheduled.</p>
+          </div>
+        )}
+
+        {!isProcessing && repurposeError && (
+          <div className="flex flex-col items-center justify-center border border-red-200 bg-red-50/70 rounded-xl p-8 text-center my-auto">
+            <i className="fa-solid fa-triangle-exclamation text-3xl mb-3 text-red-500"></i>
+            <p className="text-sm font-semibold text-red-800">Could not generate repurposed content</p>
+            <p className="text-xs text-red-600 mt-1 max-w-md">{repurposeError}</p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="mt-4 px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg transition flex items-center gap-1.5"
+              >
+                <i className="fa-solid fa-rotate-right"></i>
+                <span>Try Again</span>
+              </button>
+            )}
           </div>
         )}
 

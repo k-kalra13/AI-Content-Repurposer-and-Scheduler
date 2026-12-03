@@ -54,6 +54,7 @@ ${rawThoughts}
 
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
+      signal: AbortSignal.timeout(25000),
       headers: {
         'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
         'Content-Type': 'application/json'
@@ -86,10 +87,17 @@ ${rawThoughts}
       content = content.replace(/^```\n?/, '').replace(/\n?```$/, '');
     }
 
-    const parsedJson = JSON.parse(content);
+    const jsonMatch = content.match(/\{[\s\S]*\}/);
+    const parsedJson = JSON.parse(jsonMatch ? jsonMatch[0] : content);
     return Response.json(parsedJson, { status: 200 });
   } catch (error) {
     console.error('Error generating content:', error.message);
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      return Response.json(
+        { error: 'AI generation timed out. Please try again.' },
+        { status: 504 }
+      );
+    }
     if (error instanceof SyntaxError) {
       return Response.json(
         { error: 'Failed to parse JSON response from LLM', details: error.message },

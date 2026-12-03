@@ -20,6 +20,7 @@ function App() {
   const [wordCount, setWordCount] = useState('medium');
   const [isProcessing, setIsProcessing] = useState(false);
   const [generatedContent, setGeneratedContent] = useState(null);
+  const [repurposeError, setRepurposeError] = useState(null);
 
   // Scheduler states
   const [isSchedulerOpen, setIsSchedulerOpen] = useState(false);
@@ -87,11 +88,16 @@ function App() {
 
     setIsProcessing(true);
     setGeneratedContent(null);
+    setRepurposeError(null);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35000);
 
     try {
       const repurposeUrl = import.meta.env.PROD ? '/api/repurpose' : `${API_BASE_URL}/repurpose`;
       const response = await fetch(repurposeUrl, {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json'
         },
@@ -111,8 +117,12 @@ function App() {
       setGeneratedContent(data);
     } catch (error) {
       console.error("Failed to fetch:", error);
-      alert(error.message || "Failed to connect to the repurposing server.");
+      const message = error.name === 'AbortError'
+        ? 'AI generation timed out after 35s. Please try again.'
+        : (error.message || 'Failed to connect to the repurposing server.');
+      setRepurposeError(message);
     } finally {
+      clearTimeout(timeoutId);
       setIsProcessing(false);
     }
   };
@@ -208,10 +218,13 @@ function App() {
             wordCount={wordCount}
             setWordCount={setWordCount}
             onGenerate={generateContent}
+            isProcessing={isProcessing}
           />
           <OutputStream 
             isProcessing={isProcessing}
             generatedContent={generatedContent}
+            repurposeError={repurposeError}
+            onRetry={generateContent}
             selectedPlatforms={selectedPlatforms}
             onSchedulePost={handleScheduleSinglePost}
             onBatchSchedule={handleBatchSchedule}

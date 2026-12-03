@@ -7,7 +7,8 @@ function ContentForm({
   setSelectedPlatforms,
   wordCount,
   setWordCount,
-  onGenerate
+  onGenerate,
+  isProcessing = false
 }) {
   const platforms = [
     { id: 'Instagram', icon: 'fa-instagram', colorClass: 'text-pink-600' },
@@ -91,11 +92,12 @@ function ContentForm({
 
       <button 
         onClick={onGenerate}
+        disabled={isProcessing}
         id="generateBtn" 
-        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-xl transition duration-200 flex items-center justify-center space-x-2 shadow-lg shadow-indigo-100"
+        className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-xl transition duration-200 flex items-center justify-center space-x-2 shadow-lg shadow-indigo-100"
       >
-        <i className="fa-solid fa-wand-magic"></i>
-        <span>Clean, Format & Repurpose</span>
+        <i className={`fa-solid ${isProcessing ? 'fa-circle-notch fa-spin' : 'fa-wand-magic'}`}></i>
+        <span>{isProcessing ? 'Generating...' : 'Clean, Format & Repurpose'}</span>
       </button>
     </div>
   );
