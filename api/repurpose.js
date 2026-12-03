@@ -1,3 +1,48 @@
+const FREE_MODELS = [
+  'openrouter/free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'google/gemma-4-26b-a4b-it:free'
+];
+
+async function callOpenRouterModel(model, prompt, signal) {
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    signal,
+    headers: {
+      'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+
+  if (!response.ok) {
+    const details = await response.json().catch(() => ({}));
+    const err = new Error(details?.error?.message || `OpenRouter HTTP ${response.status}`);
+    err.status = response.status;
+    err.details = details;
+    throw err;
+  }
+
+  const data = await response.json();
+  let content = (data?.choices?.[0]?.message?.content || '').trim();
+
+  if (content.startsWith('```json')) {
+    content = content.replace(/^```json\n?/, '').replace(/\n?```$/, '');
+  } else if (content.startsWith('```')) {
+    content = content.replace(/^```\n?/, '').replace(/\n?```$/, '');
+  }
+
+  const jsonMatch = content.match(/\{[\s\S]*\}/);
+  const parsedJson = JSON.parse(jsonMatch ? jsonMatch[0] : content);
+  if (!parsedJson || typeof parsedJson.baseEnglish !== 'string' || !Array.isArray(parsedJson.platformPosts)) {
+    throw new SyntaxError('LLM JSON missing baseEnglish or platformPosts');
+  }
+  return parsedJson;
+}
+
 export async function POST(request) {
   let body;
   try {
@@ -52,55 +97,38 @@ Raw Thoughts:
 ${rawThoughts}
 `;
 
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      signal: AbortSignal.timeout(25000),
-      headers: {
-        'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        route: 'fallback',
-        models: [
-          'google/gemma-4-26b-a4b-it:free',
-          'meta-llama/llama-3.3-70b-instruct:free',
-          'openrouter/free'
-        ],
-        messages: [{ role: 'user', content: prompt }]
-      })
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 22000);
 
-    if (!response.ok) {
-      const details = await response.json().catch(() => ({}));
-      return Response.json(
-        { error: 'OpenRouter API Error', details },
-        { status: response.status }
+    try {
+      const parsedJson = await Promise.any(
+        FREE_MODELS.map((model) => callOpenRouterModel(model, prompt, controller.signal))
       );
+      controller.abort();
+      return Response.json(parsedJson, { status: 200 });
+    } finally {
+      clearTimeout(timeoutId);
     }
-
-    const data = await response.json();
-    let content = (data?.choices?.[0]?.message?.content || '').trim();
-
-    if (content.startsWith('```json')) {
-      content = content.replace(/^```json\n?/, '').replace(/\n?```$/, '');
-    } else if (content.startsWith('```')) {
-      content = content.replace(/^```\n?/, '').replace(/\n?```$/, '');
-    }
-
-    const jsonMatch = content.match(/\{[\s\S]*\}/);
-    const parsedJson = JSON.parse(jsonMatch ? jsonMatch[0] : content);
-    return Response.json(parsedJson, { status: 200 });
   } catch (error) {
-    console.error('Error generating content:', error.message);
-    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+    const errors = error instanceof AggregateError ? error.errors : [error];
+    console.error('Error generating content:', errors.map((e) => e.message).join(' | '));
+
+    if (errors.some((e) => e.name === 'TimeoutError' || e.name === 'AbortError')) {
       return Response.json(
         { error: 'AI generation timed out. Please try again.' },
         { status: 504 }
       );
     }
-    if (error instanceof SyntaxError) {
+    const apiErr = errors.find((e) => e.status);
+    if (apiErr) {
       return Response.json(
-        { error: 'Failed to parse JSON response from LLM', details: error.message },
+        { error: 'OpenRouter API Error', details: apiErr.details || apiErr.message },
+        { status: apiErr.status }
+      );
+    }
+    if (errors.some((e) => e instanceof SyntaxError)) {
+      return Response.json(
+        { error: 'Failed to parse JSON response from LLM', details: errors[0]?.message },
         { status: 500 }
       );
     }
