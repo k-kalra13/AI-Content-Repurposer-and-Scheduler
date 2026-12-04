@@ -98,27 +98,15 @@ ${rawThoughts}
 `;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 22000);
-
-    try {
-      const parsedJson = await Promise.any(
-        FREE_MODELS.map((model) => callOpenRouterModel(model, prompt, controller.signal))
-      );
-      controller.abort();
-      return Response.json(parsedJson, { status: 200 });
-    } finally {
-      clearTimeout(timeoutId);
-    }
+    const parsedJson = await Promise.any(
+      FREE_MODELS.map((model) => callOpenRouterModel(model, prompt, controller.signal))
+    );
+    controller.abort();
+    return Response.json(parsedJson, { status: 200 });
   } catch (error) {
     const errors = error instanceof AggregateError ? error.errors : [error];
     console.error('Error generating content:', errors.map((e) => e.message).join(' | '));
 
-    if (errors.some((e) => e.name === 'TimeoutError' || e.name === 'AbortError')) {
-      return Response.json(
-        { error: 'AI generation timed out. Please try again.' },
-        { status: 504 }
-      );
-    }
     const apiErr = errors.find((e) => e.status);
     if (apiErr) {
       return Response.json(
